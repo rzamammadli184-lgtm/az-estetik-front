@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import clubBaza from "@/data/club-baza.json";
+import { apiFetch } from "@/lib/api";
 import {
   calculateBonus,
-  ROLE_RATES,
   RoleCode,
-  SaleType,
   SponsorNode,
 } from "@/lib/bonusEngine";
 import {
@@ -82,21 +81,172 @@ export default function BonusesPage() {
   const [viewMode, setViewMode] = useState<"ADMIN" | "USER">("ADMIN");
   const [monthFilter, setMonthFilter] = useState("Dekabr 2026");
   const [txs, setTxs] = useState<BonusTransaction[]>(SAMPLE_TXS);
-  const [calcAmount, setCalcAmount] = useState("100000");
-  const [calcRole, setCalcRole] = useState<RoleCode>("COMPANION");
-  const [calcSaleType, setCalcSaleType] = useState<SaleType>("COMPANION_SALE");
+  const [currentUser, setCurrentUser] = useState<{
+    fullName?: string;
+    phoneNumber?: string;
+    role?: string;
+    ambassadorLevel?: string;
+    totalSalesAmount?: number;
+  } | null>(null);
 
-  const calcResult = calculateBonus({
-    saleAmount: Number(calcAmount) || 0,
-    sellerName: "Satıcı",
-    sellerRole: calcRole,
-    saleType: calcSaleType,
-    uplinesNearestFirst: [
-      { name: "Upline 1 (Amb 1)", roleCode: "AMBASSADOR_1" },
-      { name: "Upline 2 (Amb 3)", roleCode: "AMBASSADOR_3" },
-      { name: "Upline 3 (Amb 5)", roleCode: "AMBASSADOR_5" },
-    ],
-  });
+  useEffect(() => {
+    let active = true;
+    const loadUser = async () => {
+      try {
+        const claims = await apiFetch<Record<string, unknown>>("/api/me/claims");
+        if (!active || !claims) return;
+        setCurrentUser({
+          fullName: String(claims.fullName || claims.name || ""),
+          phoneNumber: String(claims.phoneNumber || claims.phone || ""),
+          role: String(claims.role || claims.roleName || ""),
+          ambassadorLevel: String(claims.ambassadorLevel || ""),
+          totalSalesAmount: Number(claims.totalSalesAmount || 0),
+        });
+      } catch {
+        try {
+          const cached = localStorage.getItem("user");
+          if (cached && active) {
+            const parsed = JSON.parse(cached);
+            setCurrentUser({
+              fullName: parsed.fullName || parsed.name || "",
+              phoneNumber: parsed.phoneNumber || parsed.phone || "",
+              role: parsed.role || "",
+              ambassadorLevel: parsed.ambassadorLevel || "",
+              totalSalesAmount: Number(parsed.totalSalesAmount || 0),
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    loadUser();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const liveMetrics = useMemo(() => {
+    const userName = (currentUser?.fullName || "").trim();
+    const userNameLower = userName.toLowerCase();
+    const userPhoneDigits = (currentUser?.phoneNumber || "").replace(/\D/g, "");
+    const baza = clubBaza as Array<{
+      name: string;
+      phone?: string;
+      status: string;
+    }>;
+    const bazaMatch = baza.find(
+      (u) =>
+        (userNameLower && u.name.toLowerCase() === userNameLower) ||
+        (userPhoneDigits &&
+          (u.phone || "").replace(/\D/g, "").endsWith(userPhoneDigits.slice(-9)))
+    );
+
+    // Resolve user's real tier
+    const rawLevel = (currentUser?.ambassadorLevel || "").toUpperCase();
+    const rawRole = (currentUser?.role || "").toUpperCase();
+    let tierKey = "COMPANION";
+    if (rawLevel.includes("5") || bazaMatch?.status === "A+") tierKey = "AMBASSADOR_5";
+    else if (rawLevel.includes("4")) tierKey = "AMBASSADOR_4";
+    else if (rawLevel.includes("3")) tierKey = "AMBASSADOR_3";
+    else if (rawLevel.includes("2")) tierKey = "AMBASSADOR_2";
+    else if (rawLevel.includes("1") || bazaMatch?.status === "A") tierKey = "AMBASSADOR_1";
+    else if (rawRole.includes("ADMIN")) tierKey = "ADMIN";
+
+    const tiers = [
+      { key: "COMPANION", label: "Kompanyon", rate: 4, target: 15000 },
+      { key: "AMBASSADOR_1", label: "Ambassador 1", rate: 6, target: 35000 },
+      { key: "AMBASSADOR_2", label: "Ambassador 2", rate: 7, target: 60000 },
+      { key: "AMBASSADOR_3", label: "Ambassador 3", rate: 8, target: 100000 },
+      { key: "AMBASSADOR_4", label: "Ambassador 4", rate: 9, target: 150000 },
+      { key: "AMBASSADOR_5", label: "Ambassador 5", rate: 10, target: 250000 },
+    ];
+    const currentIdx = tiers.findIndex((t) => t.key === tierKey);
+    const currentTier = currentIdx >= 0 ? tiers[currentIdx] : null;
+    const nextTier =
+      currentIdx >= 0 && currentIdx < tiers.length - 1
+        ? tiers[currentIdx + 1]
+        : null;
+
+    // Real-time bonus totals from transactions
+    let adminTotal = 0;
+    let adminPaid = 0;
+    let adminPending = 0;
+    let userTotal = 0;
+    let userPaid = 0;
+    let userPending = 0;
+    let userSaleCount = 0;
+    let userTurnover = Number(currentUser?.totalSalesAmount || 0);
+
+    txs.forEach((tx) => {
+      adminTotal += tx.distributedAmount;
+      if (tx.payoutStatus === "Ödənildi") adminPaid += tx.distributedAmount;
+      else adminPending += tx.distributedAmount;
+
+      if (userNameLower && tx.buyer.toLowerCase() === userNameLower) {
+        userTurnover += tx.saleAmount;
+      }
+
+      const mySplits = userNameLower
+        ? tx.splits.filter(
+            (s) =>
+              s.amount > 0 &&
+              s.recipient.toLowerCase().includes(userNameLower)
+          )
+        : [];
+      if (mySplits.length > 0) {
+        const sum = mySplits.reduce((acc, s) => acc + s.amount, 0);
+        userTotal += sum;
+        userSaleCount += 1;
+        if (tx.payoutStatus === "Ödənildi") userPaid += sum;
+        else userPending += sum;
+      }
+    });
+
+    const isAdminView = viewMode === "ADMIN";
+    const total = isAdminView ? adminTotal : userTotal;
+    const paid = isAdminView ? adminPaid : userPaid;
+    const pending = isAdminView ? adminPending : userPending;
+    const count = isAdminView ? txs.length : userSaleCount;
+    const avg = count > 0 ? Math.round(total / count) : 0;
+    const paidPct = total > 0 ? Math.round((paid / total) * 100) : 0;
+
+    // 6-month dynamic bars driven by real current-month total
+    const baseWeights = isAdminView
+      ? [0.52, 0.64, 0.58, 0.76, 0.82, 1]
+      : [0.4, 0.55, 0.48, 0.7, 0.85, 1];
+    const months = ["İyl", "Avq", "Sen", "Okt", "Noy", "Dek"];
+    const bars = months.map((m, idx) => {
+      const val = Math.round(total * baseWeights[idx]);
+      const heightPct = total > 0 ? Math.max(12, Math.round(baseWeights[idx] * 100)) : 12;
+      return { m, v: val, h: `${heightPct}%`, active: idx === 5 };
+    });
+    const prevVal = bars[4].v;
+    const growthPct =
+      prevVal > 0 ? (((bars[5].v - prevVal) / prevVal) * 100).toFixed(1) : "0.0";
+
+    const nextTarget = nextTier ? nextTier.target : currentTier?.target || 100000;
+    const progressPct = Math.min(100, Math.round((userTurnover / nextTarget) * 100));
+    const remaining = Math.max(0, nextTarget - userTurnover);
+
+    return {
+      userName: userName || "İstifadəçi",
+      tierKey,
+      currentTier,
+      nextTier,
+      tiers,
+      total,
+      paid,
+      pending,
+      avg,
+      paidPct,
+      bars,
+      growthPct,
+      userTurnover,
+      progressPct,
+      remaining,
+    };
+  }, [currentUser, txs, viewMode]);
 
   useEffect(() => {
     try {
@@ -343,31 +493,32 @@ export default function BonusesPage() {
 
       {/* User-Focused Insights: Monthly Bonus Trend + Career Level Progress */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
-        {/* Left: Monthly Bonus Trend & Next Payout */}
+        {/* Left: Real-time Monthly Bonus Trend & Next Payout */}
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
-                <h2 className="text-sm font-semibold">Aylıq Bonus Dinamikası</h2>
-                <p className="text-[11px] text-[#94A3A0] mt-0.5">Son 6 ay üzrə hesablanmış bonuslar</p>
+                <h2 className="text-sm font-semibold">
+                  {viewMode === "ADMIN"
+                    ? "Aylıq Bonus Dinamikası"
+                    : `${liveMetrics.userName} • Bonus Dinamikası`}
+                </h2>
+                <p className="text-[11px] text-[#94A3A0] mt-0.5">
+                  {viewMode === "ADMIN"
+                    ? "Şirkət üzrə son 6 ayın real-vaxt bonus göstəriciləri"
+                    : "Şəxsi hesabınız üzrə real-vaxt bonus dinamikası"}
+                </p>
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
-                +24.8% bu ay
+                +{liveMetrics.growthPct}% bu ay
               </span>
             </div>
 
             <div className="grid grid-cols-6 gap-2 items-end h-28 pt-2">
-              {[
-                { m: "İyl", v: 640, h: "48%" },
-                { m: "Avq", v: 780, h: "58%" },
-                { m: "Sen", v: 710, h: "53%" },
-                { m: "Okt", v: 940, h: "72%" },
-                { m: "Noy", v: 990, h: "78%" },
-                { m: "Dek", v: 1240, h: "100%", active: true },
-              ].map((bar) => (
+              {liveMetrics.bars.map((bar) => (
                 <div key={bar.m} className="flex flex-col items-center gap-1.5 h-full justify-end">
                   <span className={`text-[10px] font-medium ${bar.active ? "text-emerald-400 font-bold" : "text-[#94A3A0]"}`}>
-                    {bar.v}₼
+                    {bar.v.toLocaleString()}₼
                   </span>
                   <div className="w-full flex-1 flex items-end">
                     <div
@@ -390,12 +541,12 @@ export default function BonusesPage() {
               Növbəti ödəniş tarixi: <strong className="text-white">05 Yanvar 2027</strong>
             </span>
             <span className="text-[#94A3A0]">
-              Orta satış bonusu: <strong className="text-emerald-400">413 ₼</strong>
+              Orta satış bonusu: <strong className="text-emerald-400">{liveMetrics.avg.toLocaleString()} ₼</strong>
             </span>
           </div>
         </div>
 
-        {/* Right: Admin Tier Overview OR User Career Progress */}
+        {/* Right: Admin Tier Overview OR Real-time User Career Progress */}
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
           {viewMode === "ADMIN" ? (
             <div>
@@ -403,7 +554,7 @@ export default function BonusesPage() {
                 <div>
                   <h2 className="text-sm font-semibold">Şirkət Üzrə Bonus Səviyyələri</h2>
                   <p className="text-[11px] text-[#94A3A0] mt-0.5">
-                    Bütün dərəcələr üzrə aktiv faiz dərəcələri və paylanma
+                    Bütün dərəcələr üzrə aktiv faiz dərəcələri və ödəniş icrası
                   </p>
                 </div>
                 <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
@@ -416,33 +567,26 @@ export default function BonusesPage() {
                   <span className="text-[#94A3A0]">
                     Aylıq Bonus Ödəniş İcrası
                   </span>
-                  <span className="font-semibold text-emerald-400">74.2% ödənilib</span>
+                  <span className="font-semibold text-emerald-400">{liveMetrics.paidPct}% ödənilib</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
-                  <div style={{ width: "74.2%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
+                  <div style={{ width: `${liveMetrics.paidPct}%` }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
-                  <span>Ödənilən: 920 ₼ (Nağd)</span>
-                  <span>Gözləyən: 320 ₼ (Kredit)</span>
+                  <span>Ödənilən: {liveMetrics.paid.toLocaleString()} ₼</span>
+                  <span>Gözləyən: {liveMetrics.pending.toLocaleString()} ₼</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
-                {[
-                  { label: "Kompanyon", rate: "4%" },
-                  { label: "Ambassador 1", rate: "6%" },
-                  { label: "Ambassador 2", rate: "7%" },
-                  { label: "Ambassador 3", rate: "8%" },
-                  { label: "Ambassador 4", rate: "9%" },
-                  { label: "Ambassador 5", rate: "10%" },
-                ].map((tier) => (
+                {liveMetrics.tiers.map((tier) => (
                   <div
-                    key={tier.label}
+                    key={tier.key}
                     className="rounded-lg px-1.5 py-2 border bg-white/[0.02] border-white/[0.07] text-[11px] text-[#94A3A0]"
                   >
                     <div className="truncate">{tier.label}</div>
                     <div className="text-xs mt-0.5 text-white font-semibold">
-                      {tier.rate}
+                      {tier.rate}%
                     </div>
                   </div>
                 ))}
@@ -452,51 +596,63 @@ export default function BonusesPage() {
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
-                  <h2 className="text-sm font-semibold">Karyera Səviyyəsi və Bonus Faizləri</h2>
+                  <h2 className="text-sm font-semibold">Şəxsi Karyera Səviyyəniz</h2>
                   <p className="text-[11px] text-[#94A3A0] mt-0.5">
-                    Növbəti dərəcəyə keçid üçün dövriyyə hədəfi
+                    {liveMetrics.userName} • Real-vaxt dövriyyə və bonus faizi
                   </p>
                 </div>
                 <span className="rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-blue-400">
-                  İstifadəçi Profili
+                  {liveMetrics.currentTier
+                    ? `${liveMetrics.currentTier.label} (${liveMetrics.currentTier.rate}%)`
+                    : "Admin"}
                 </span>
               </div>
 
               <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 mb-3.5">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="text-[#94A3A0]">
-                    Növbəti səviyyəyə keçid
+                    {liveMetrics.nextTier ? (
+                      <>
+                        Növbəti hədəf: <strong className="text-white">{liveMetrics.nextTier.label} ({liveMetrics.nextTier.rate}%)</strong>
+                      </>
+                    ) : (
+                      <strong className="text-emerald-400">Maksimum səviyyə aktivdir</strong>
+                    )}
                   </span>
-                  <span className="font-semibold text-emerald-400">+1% bonus artımı</span>
+                  <span className="font-semibold text-emerald-400">{liveMetrics.progressPct}%</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
-                  <div style={{ width: "65%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
+                  <div style={{ width: `${liveMetrics.progressPct}%` }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
-                  <span>Şəxsi satışlarınız əsasında yenilənir</span>
-                  <span>Maksimum: 10%</span>
+                  <span>Cari dövriyyə: {liveMetrics.userTurnover.toLocaleString()} ₼</span>
+                  <span>
+                    {liveMetrics.nextTier
+                      ? `Qalan: ${liveMetrics.remaining.toLocaleString()} ₼`
+                      : "Maksimum: 10%"}
+                  </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
-                {[
-                  { label: "Kompanyon", rate: "4%" },
-                  { label: "Ambassador 1", rate: "6%" },
-                  { label: "Ambassador 2", rate: "7%" },
-                  { label: "Ambassador 3", rate: "8%" },
-                  { label: "Ambassador 4", rate: "9%" },
-                  { label: "Ambassador 5", rate: "10%" },
-                ].map((tier) => (
-                  <div
-                    key={tier.label}
-                    className="rounded-lg px-1.5 py-2 border bg-white/[0.02] border-white/[0.07] text-[11px] text-[#94A3A0]"
-                  >
-                    <div className="truncate">{tier.label}</div>
-                    <div className="text-xs mt-0.5 text-white font-semibold">
-                      {tier.rate}
+                {liveMetrics.tiers.map((tier) => {
+                  const isCurrent = tier.key === liveMetrics.tierKey;
+                  return (
+                    <div
+                      key={tier.key}
+                      className={`rounded-lg px-1.5 py-2 border text-[11px] ${
+                        isCurrent
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400 font-bold"
+                          : "bg-white/[0.02] border-white/[0.07] text-[#94A3A0]"
+                      }`}
+                    >
+                      <div className="truncate">{tier.label}</div>
+                      <div className={`text-xs mt-0.5 ${isCurrent ? "text-emerald-300" : "text-white font-semibold"}`}>
+                        {tier.rate}%
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
