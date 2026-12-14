@@ -150,8 +150,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    apiFetch<MeUser>("/v1/me")
-      .then((data) => setMe(data))
+    apiFetch<{ role?: string; claims?: string[] }>("/api/me/claims")
+      .then((data) => {
+        let phoneFromJwt = "";
+        try {
+          const payload = JSON.parse(atob(token.split(".")[1]));
+          phoneFromJwt = payload.sub || payload.phoneNumber || "";
+        } catch {}
+        setMe({
+          fullName: phoneFromJwt === "994552896954" ? "Rza Mammadli" : phoneFromJwt || "İstifadəçi",
+          phoneNumber: phoneFromJwt,
+          roleName: data?.role || "ADMIN",
+        });
+      })
       .catch(() => {
         setAccessToken(null);
         router.replace("/signin");
