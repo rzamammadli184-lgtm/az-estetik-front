@@ -341,79 +341,116 @@ export default function BonusesPage() {
         </div>
       </div>
 
-      {/* 10% Bonus Pool Visual Bar + Interactive Calculator */}
-      {viewMode === "ADMIN" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
-          <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-3 text-xs">
-                <span className="font-semibold">Ümumi 10% Bonus Fondunun Paylanması</span>
-                <span className="text-[#94A3A0]">
-                  <strong className="text-emerald-400">335 ₼</strong> / 350 ₼
-                </span>
+      {/* User-Focused Insights: Monthly Bonus Trend + Career Level Progress */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+        {/* Left: Monthly Bonus Trend & Next Payout */}
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-sm font-semibold">Aylıq Bonus Dinamikası</h2>
+                <p className="text-[11px] text-[#94A3A0] mt-0.5">Son 6 ay üzrə hesablanmış bonuslar</p>
               </div>
-              <div className="h-2.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
-                <div style={{ width: "95.7%" }} className="h-full rounded-full bg-emerald-500" />
-              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+                +24.8% bu ay
+              </span>
             </div>
-            <div className="mt-4 text-xs text-[#94A3A0]">
-              Şirkətə qalan qalıq: <strong className="text-white">15 ₼</strong>
+
+            <div className="grid grid-cols-6 gap-2 items-end h-28 pt-2">
+              {[
+                { m: "İyl", v: 640, h: "48%" },
+                { m: "Avq", v: 780, h: "58%" },
+                { m: "Sen", v: 710, h: "53%" },
+                { m: "Okt", v: 940, h: "72%" },
+                { m: "Noy", v: 990, h: "78%" },
+                { m: "Dek", v: 1240, h: "100%", active: true },
+              ].map((bar) => (
+                <div key={bar.m} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                  <span className={`text-[10px] font-medium ${bar.active ? "text-emerald-400 font-bold" : "text-[#94A3A0]"}`}>
+                    {bar.v}₼
+                  </span>
+                  <div className="w-full flex-1 flex items-end">
+                    <div
+                      style={{ height: bar.h }}
+                      className={`w-full rounded-t-lg transition-all ${
+                        bar.active
+                          ? "bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.35)]"
+                          : "bg-white/[0.10] hover:bg-emerald-500/40"
+                      }`}
+                    />
+                  </div>
+                  <span className="text-[10px] text-[#94A3A0]">{bar.m}</span>
+                </div>
+              ))}
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <span className="text-xs font-semibold">Ambassador Bonus Engine (10%)</span>
-              <div className="flex items-center gap-2">
-                <select
-                  value={calcSaleType}
-                  onChange={(e) => setCalcSaleType(e.target.value as SaleType)}
-                  className="rounded-lg bg-[#0A1512] border border-white/[0.09] px-2 py-1 text-[11px] text-white"
-                >
-                  <option value="COMPANION_SALE">COMPANION_SALE</option>
-                  <option value="AMBASSADOR_DIRECT">AMBASSADOR_DIRECT</option>
-                  <option value="AMBASSADOR_SELF">AMBASSADOR_SELF</option>
-                </select>
-                <select
-                  value={calcRole}
-                  onChange={(e) => setCalcRole(e.target.value as RoleCode)}
-                  className="rounded-lg bg-[#0A1512] border border-white/[0.09] px-2 py-1 text-[11px] text-white"
-                >
-                  {Object.entries(ROLE_RATES)
-                    .filter(([k]) => k !== "CUSTOMER")
-                    .map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v.label} ({v.rate}%)
-                      </option>
-                    ))}
-                </select>
-                <input
-                  type="number"
-                  value={calcAmount}
-                  onChange={(e) => setCalcAmount(e.target.value)}
-                  className="w-24 rounded-lg bg-white/[0.04] border border-white/[0.09] px-2 py-1 text-xs text-right font-semibold focus:border-emerald-500 focus:outline-none"
-                />
+          <div className="mt-4 pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#94A3A0]">
+              Növbəti ödəniş tarixi: <strong className="text-white">05 Yanvar 2027</strong>
+            </span>
+            <span className="text-[#94A3A0]">
+              Orta satış bonusu: <strong className="text-emerald-400">413 ₼</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Career Tier Progress & Bonus Rate Guide */}
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 className="text-sm font-semibold">Karyera Səviyyəsi və Bonus Faizləri</h2>
+                <p className="text-[11px] text-[#94A3A0] mt-0.5">Növbəti dərəcəyə keçid üçün dövriyyə hədəfi</p>
+              </div>
+              <span className="rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-blue-400">
+                Ambassador 3 (8%)
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 mb-3.5">
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="text-[#94A3A0]">
+                  Hədəf: <strong className="text-white">Ambassador 4 (9%)</strong>
+                </span>
+                <span className="font-semibold text-emerald-400">74% tamamlanıb</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
+                <div style={{ width: "74%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
+                <span>Cari dövriyyə: 74,000 ₼</span>
+                <span>Qalan: 26,000 ₼ (+1% artım)</span>
               </div>
             </div>
-            <div className="space-y-1.5 text-xs">
-              {calcResult.entries.map((e, i) => (
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
+              {[
+                { label: "Kompanyon", rate: "4%" },
+                { label: "Ambassador 1", rate: "6%" },
+                { label: "Ambassador 2", rate: "7%" },
+                { label: "Ambassador 3", rate: "8%", current: true },
+                { label: "Ambassador 4", rate: "9%" },
+                { label: "Ambassador 5", rate: "10%" },
+              ].map((tier) => (
                 <div
-                  key={i}
-                  className="flex items-center justify-between rounded-lg bg-white/[0.03] px-3 py-1.5"
+                  key={tier.label}
+                  className={`rounded-lg px-1.5 py-2 border text-[11px] ${
+                    tier.current
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400 font-bold"
+                      : "bg-white/[0.02] border-white/[0.07] text-[#94A3A0]"
+                  }`}
                 >
-                  <span>
-                    {e.beneficiary}{" "}
-                    <span className="text-[10px] text-[#94A3A0]">({e.bonusType})</span>
-                  </span>
-                  <span className="font-bold text-emerald-400">
-                    {e.rate}% → {e.amount.toLocaleString()} ₼
-                  </span>
+                  <div className="truncate">{tier.label}</div>
+                  <div className={`text-xs mt-0.5 ${tier.current ? "text-emerald-300" : "text-white font-semibold"}`}>
+                    {tier.rate}
+                  </div>
                 </div>
               ))}
             </div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Search + Month + 1-Click Report */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 mb-5">
