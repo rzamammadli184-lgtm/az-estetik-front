@@ -395,60 +395,111 @@ export default function BonusesPage() {
           </div>
         </div>
 
-        {/* Right: Career Tier Progress & Bonus Rate Guide */}
+        {/* Right: Admin Tier Overview OR User Career Progress */}
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div>
-                <h2 className="text-sm font-semibold">Karyera Səviyyəsi və Bonus Faizləri</h2>
-                <p className="text-[11px] text-[#94A3A0] mt-0.5">Növbəti dərəcəyə keçid üçün dövriyyə hədəfi</p>
-              </div>
-              <span className="rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-blue-400">
-                Ambassador 3 (8%)
-              </span>
-            </div>
-
-            <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 mb-3.5">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="text-[#94A3A0]">
-                  Hədəf: <strong className="text-white">Ambassador 4 (9%)</strong>
-                </span>
-                <span className="font-semibold text-emerald-400">74% tamamlanıb</span>
-              </div>
-              <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
-                <div style={{ width: "74%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
-              </div>
-              <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
-                <span>Cari dövriyyə: 74,000 ₼</span>
-                <span>Qalan: 26,000 ₼ (+1% artım)</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
-              {[
-                { label: "Kompanyon", rate: "4%" },
-                { label: "Ambassador 1", rate: "6%" },
-                { label: "Ambassador 2", rate: "7%" },
-                { label: "Ambassador 3", rate: "8%", current: true },
-                { label: "Ambassador 4", rate: "9%" },
-                { label: "Ambassador 5", rate: "10%" },
-              ].map((tier) => (
-                <div
-                  key={tier.label}
-                  className={`rounded-lg px-1.5 py-2 border text-[11px] ${
-                    tier.current
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400 font-bold"
-                      : "bg-white/[0.02] border-white/[0.07] text-[#94A3A0]"
-                  }`}
-                >
-                  <div className="truncate">{tier.label}</div>
-                  <div className={`text-xs mt-0.5 ${tier.current ? "text-emerald-300" : "text-white font-semibold"}`}>
-                    {tier.rate}
-                  </div>
+          {viewMode === "ADMIN" ? (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-sm font-semibold">Şirkət Üzrə Bonus Səviyyələri</h2>
+                  <p className="text-[11px] text-[#94A3A0] mt-0.5">
+                    Bütün dərəcələr üzrə aktiv faiz dərəcələri və paylanma
+                  </p>
                 </div>
-              ))}
+                <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+                  Admin Paneli
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 mb-3.5">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="text-[#94A3A0]">
+                    Aylıq Bonus Ödəniş İcrası
+                  </span>
+                  <span className="font-semibold text-emerald-400">74.2% ödənilib</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
+                  <div style={{ width: "74.2%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
+                  <span>Ödənilən: 920 ₼ (Nağd)</span>
+                  <span>Gözləyən: 320 ₼ (Kredit)</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
+                {[
+                  { label: "Kompanyon", rate: "4%" },
+                  { label: "Ambassador 1", rate: "6%" },
+                  { label: "Ambassador 2", rate: "7%" },
+                  { label: "Ambassador 3", rate: "8%" },
+                  { label: "Ambassador 4", rate: "9%" },
+                  { label: "Ambassador 5", rate: "10%" },
+                ].map((tier) => (
+                  <div
+                    key={tier.label}
+                    className="rounded-lg px-1.5 py-2 border bg-white/[0.02] border-white/[0.07] text-[11px] text-[#94A3A0]"
+                  >
+                    <div className="truncate">{tier.label}</div>
+                    <div className="text-xs mt-0.5 text-white font-semibold">
+                      {tier.rate}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-sm font-semibold">Karyera Səviyyəsi və Bonus Faizləri</h2>
+                  <p className="text-[11px] text-[#94A3A0] mt-0.5">
+                    Növbəti dərəcəyə keçid üçün dövriyyə hədəfi
+                  </p>
+                </div>
+                <span className="rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-blue-400">
+                  İstifadəçi Profili
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 mb-3.5">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="text-[#94A3A0]">
+                    Növbəti səviyyəyə keçid
+                  </span>
+                  <span className="font-semibold text-emerald-400">+1% bonus artımı</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
+                  <div style={{ width: "65%" }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" />
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3A0]">
+                  <span>Şəxsi satışlarınız əsasında yenilənir</span>
+                  <span>Maksimum: 10%</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-center">
+                {[
+                  { label: "Kompanyon", rate: "4%" },
+                  { label: "Ambassador 1", rate: "6%" },
+                  { label: "Ambassador 2", rate: "7%" },
+                  { label: "Ambassador 3", rate: "8%" },
+                  { label: "Ambassador 4", rate: "9%" },
+                  { label: "Ambassador 5", rate: "10%" },
+                ].map((tier) => (
+                  <div
+                    key={tier.label}
+                    className="rounded-lg px-1.5 py-2 border bg-white/[0.02] border-white/[0.07] text-[11px] text-[#94A3A0]"
+                  >
+                    <div className="truncate">{tier.label}</div>
+                    <div className="text-xs mt-0.5 text-white font-semibold">
+                      {tier.rate}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
