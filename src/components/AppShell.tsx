@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, getAccessToken, setAccessToken } from "@/lib/api";
+import { LANGUAGES, LangCode, NAV_TRANSLATIONS } from "@/lib/i18n";
 
 export interface MeUser {
   id?: number;
@@ -114,16 +115,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [lang, setLang] = useState<LangCode>("az");
   const [avatar, setAvatar] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("azestetik-theme") as "dark" | "light" | null;
     if (saved) setTheme(saved);
+    const savedLang = localStorage.getItem("azestetik-lang") as LangCode | null;
+    if (savedLang && NAV_TRANSLATIONS[savedLang]) setLang(savedLang);
     const loadAvatar = () => setAvatar(localStorage.getItem("azestetik-avatar"));
     loadAvatar();
     window.addEventListener("azestetik-avatar-updated", loadAvatar);
     return () => window.removeEventListener("azestetik-avatar-updated", loadAvatar);
   }, []);
+
+  const changeLang = (next: LangCode) => {
+    setLang(next);
+    localStorage.setItem("azestetik-lang", next);
+  };
+
+  const t = (key: string) => NAV_TRANSLATIONS[lang]?.[key] || key;
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -189,9 +200,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const canViewTree = isAdminOrMod || normalizedPhone === "994708558889";
   const isDark = theme === "dark";
 
-  const currentLabel =
-    NAV_GROUPS.flatMap((g) => g.items).find((i) => i.href === pathname)?.label ||
-    "Ana Səhifə";
+  const currentLabel = t(pathname) !== pathname ? t(pathname) : t("/dashboard");
 
   return (
     <div
@@ -260,18 +269,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     isDark ? "text-[#64736D]" : "text-slate-400"
                   }`}
                 >
-                  {group.title}
+                  {t(group.title)}
                 </div>
               )}
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
+                  const label = t(item.href);
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
-                      title={collapsed ? item.label : undefined}
+                      title={collapsed ? label : undefined}
                       onClick={() => setMobileOpen(false)}
                       className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-all ${
                         active
@@ -284,7 +294,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       } ${collapsed ? "justify-center px-2" : ""}`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
+                      {!collapsed && <span className="truncate">{label}</span>}
                     </Link>
                   );
                 })}
@@ -300,13 +310,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         >
           <button
             onClick={handleLogout}
-            title={collapsed ? "Çıxış Et" : undefined}
+            title={collapsed ? t("logout") : undefined}
             className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-red-400 hover:bg-red-500/10 transition ${
               collapsed ? "justify-center" : ""
             }`}
           >
             <LogOut className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Çıxış Et</span>}
+            {!collapsed && <span>{t("logout")}</span>}
           </button>
         </div>
       </aside>
@@ -341,6 +351,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
+            <select
+              value={lang}
+              onChange={(e) => changeLang(e.target.value as LangCode)}
+              aria-label="Dil seçimi"
+              className={`h-9 rounded-xl border px-2.5 text-xs font-semibold focus:outline-none ${
+                isDark
+                  ? "bg-[#111418] border-white/[0.10] text-white"
+                  : "bg-slate-50 border-slate-200 text-slate-800"
+              }`}
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.short} — {l.label}
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
               onClick={toggleTheme}
