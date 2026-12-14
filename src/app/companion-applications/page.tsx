@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import { apiFetch, getAccessToken } from "@/lib/api";
 import { Search, RefreshCw, Check, X } from "lucide-react";
 
 interface CompanionApp {
@@ -18,25 +19,72 @@ interface CompanionApp {
 
 const STATUS_FILTERS = ["Hamısı", "Gözləmədə", "Təsdiqləndi", "İmtina edildi"] as const;
 
+const mapStatus = (s?: string): CompanionApp["status"] => {
+  const u = (s || "").toUpperCase();
+  if (u === "APPROVED") return "Təsdiqləndi";
+  if (u === "REJECTED") return "İmtina edildi";
+  return "Gözləmədə";
+};
+
 export default function CompanionApplicationsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] =
-    useState<(typeof STATUS_FILTERS)[number]>("Gözləmədə");
+    useState<(typeof STATUS_FILTERS)[number]>("Hamısı");
   const [apps, setApps] = useState<CompanionApp[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  const handleRefresh = () => {
+  const loadApps = useCallback(async () => {
+    const token = getAccessToken();
+    if (!token || token === "test-admin-token") return;
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 500);
+    try {
+      const list = await apiFetch<Array<Record<string, unknown>>>("/api/companion-applications");
+      if (Array.isArray(list)) {
+        setApps(
+          list.map((a) => ({
+            id: Number(a.id),
+            name: String(a.fullName || "Adsız"),
+            city: String(a.city || "—"),
+            status: mapStatus(String(a.status || "PENDING")),
+            preferredDate: String(a.preferredVisitDate || "—"),
+            createdAt: a.createdAt ? new Date(String(a.createdAt)).toLocaleDateString("az-AZ") : "—",
+            phone: String(a.phoneNumber || "—"),
+            email: String(a.email || "—"),
+            note: String(a.note || ""),
+          }))
+        );
+      }
+    } catch {
+      // ignore
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadApps();
+  }, [loadApps]);
+
+  const handleRefresh = () => {
+    loadApps();
   };
 
-  const updateStatus = (
+  const updateStatus = async (
     id: number,
     next: "Təsdiqləndi" | "İmtina edildi"
   ) => {
-    setApps((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: next } : a))
-    );
+    const endpoint =
+      next === "Təsdiqləndi"
+        ? `/api/companion-applications/${id}/approve`
+        : `/api/companion-applications/${id}/reject`;
+    try {
+      await apiFetch(endpoint, { method: "PUT", body: JSON.stringify({}) });
+      setApps((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status: next } : a))
+      );
+    } catch {
+      // ignore
+    }
   };
 
   const filtered = apps.filter((a) => {

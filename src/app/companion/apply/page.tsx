@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { apiFetch, getAccessToken } from "@/lib/api";
 
 export default function CompanionApplyPage() {
-  const [fullName, setFullName] = useState("Rza Mammadli");
-  const [phoneNumber, setPhoneNumber] = useState("994552896954");
+  const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [city, setCity] = useState("");
   const [visitDate, setVisitDate] = useState("");
@@ -14,6 +14,19 @@ export default function CompanionApplyPage() {
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token || token === "test-admin-token") return;
+    apiFetch<Record<string, unknown>>("/api/me/claims")
+      .then((claims) => {
+        if (!claims) return;
+        if (claims.fullName || claims.name) setFullName(String(claims.fullName || claims.name));
+        if (claims.phoneNumber || claims.phone) setPhoneNumber(String(claims.phoneNumber || claims.phone));
+        if (claims.email) setEmail(String(claims.email));
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,18 +41,21 @@ export default function CompanionApplyPage() {
 
     setLoading(true);
     try {
-      await apiFetch("/v1/companion-applications", {
+      await apiFetch("/api/companion-applications", {
         method: "POST",
         body: JSON.stringify({
-          fullName,
-          phoneNumber,
-          email,
-          city,
+          fullName: fullName.trim(),
+          phoneNumber: phoneNumber.trim(),
+          email: email.trim(),
+          city: city.trim() || null,
           preferredVisitDate: visitDate || null,
-          note,
+          note: note.trim() || null,
         }),
       });
       setSubmitted(true);
+      setCity("");
+      setVisitDate("");
+      setNote("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Müraciət göndərilmədi");
     } finally {
