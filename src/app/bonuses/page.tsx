@@ -253,11 +253,6 @@ export default function BonusesPage() {
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Bonuslar</h1>
-          <p className="text-sm text-[#94A3A0] mt-1">
-            {viewMode === "ADMIN"
-              ? "Admin görünüşü • Ümumi 10% bonus fondu və kimə nə qədər getdiyi"
-              : "İstifadəçi görünüşü • Yalnız sizə gələn bonuslar"}
-          </p>
         </div>
 
         <div className="inline-flex rounded-xl bg-white/[0.035] border border-white/[0.09] p-1 self-start">
