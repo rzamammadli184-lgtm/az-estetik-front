@@ -126,12 +126,46 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const loadAvatar = () => setAvatar(localStorage.getItem("azestetik-avatar"));
     loadAvatar();
     window.addEventListener("azestetik-avatar-updated", loadAvatar);
+
+    // Load Google Translate element once for full-page translation
+    const win = window as unknown as Record<string, unknown>;
+    if (!document.getElementById("google-translate-script")) {
+      win.googleTranslateElementInit = () => {
+        const g = (win.google as { translate?: { TranslateElement: new (opts: Record<string, unknown>, id: string) => void } });
+        if (g?.translate?.TranslateElement) {
+          new g.translate.TranslateElement(
+            {
+              pageLanguage: "az",
+              includedLanguages: "az,en,ru,uz,zh-CN",
+              autoDisplay: false,
+            },
+            "google_translate_element"
+          );
+        }
+      };
+      const script = document.createElement("script");
+      script.id = "google-translate-script";
+      script.src =
+        "//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit";
+      script.async = true;
+      document.body.appendChild(script);
+    }
+
     return () => window.removeEventListener("azestetik-avatar-updated", loadAvatar);
   }, []);
 
   const changeLang = (next: LangCode) => {
     setLang(next);
     localStorage.setItem("azestetik-lang", next);
+    const gtCode = next === "zh" ? "zh-CN" : next;
+    document.cookie = `googtrans=/az/${gtCode}; path=/`;
+    const combo = document.querySelector(".goog-te-combo") as HTMLSelectElement | null;
+    if (combo) {
+      combo.value = gtCode;
+      combo.dispatchEvent(new Event("change"));
+    } else {
+      window.location.reload();
+    }
   };
 
   const t = (key: string) => NAV_TRANSLATIONS[lang]?.[key] || key;
@@ -209,6 +243,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         isDark ? "bg-[#0B0D10] text-white" : "bg-[#F4F7F6] text-slate-900"
       }`}
     >
+      <div id="google_translate_element" className="hidden" />
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r transition-all duration-200 lg:static ${

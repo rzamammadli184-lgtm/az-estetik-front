@@ -41,3 +41,12 @@
 [data-theme="light"] .text-\[\#64736D\] {
   color: #64748b;
 }
+
+/* Hide Google Translate default top banner while keeping full-page translation active */
+.goog-te-banner-frame,
+.skiptranslate > iframe {
+  display: none !important;
+}
+body {
+  top: 0px !important;
+}
