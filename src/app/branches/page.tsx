@@ -112,6 +112,8 @@ export default function BranchesPage() {
   const [category, setCategory] = useState("Bütün Kateqoriyalar (Kompanyonlar)");
   const [levelFilter, setLevelFilter] = useState("Bütün Səviyyələr");
   const [members, setMembers] = useState(SAMPLE_LIST);
+  const [isLive, setIsLive] = useState(false);
+  const [referralLink, setReferralLink] = useState("https://www.azestetikclub.az/referral-register?ref=JB298QK9");
   const [selectedMember, setSelectedMember] = useState<(typeof SAMPLE_LIST)[0] | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 10;
@@ -120,34 +122,121 @@ export default function BranchesPage() {
     const token = getAccessToken();
     if (!token || token === "test-admin-token") return;
 
-    apiFetch<Array<Record<string, unknown>> | { members?: Array<Record<string, unknown>> }>("/v1/network")
-      .then((res) => {
-        const list = Array.isArray(res) ? res : res?.members || [];
-        if (list.length > 0) {
-          setMembers(
-            list.map((u, idx) => ({
-              ref: String(u.referralCode || u.id || idx + 1),
-              name: String(u.fullName || "Adsız"),
-              leader: String(u.leaderName || "Şirkət"),
-              date: String(u.contractDate || "—"),
-              turnover: `${Number(u.turnover || 0).toLocaleString()} ₼`,
-              level: String(u.roleName || "KOMPANYON"),
-              phone: String(u.phoneNumber || "—"),
-              status: String(u.status || "A"),
-            }))
-          );
-        }
-      })
-      .catch(() => {
-        // Fallback to sample list if endpoint fails
-      });
+    type TreeNode = {
+      id?: number;
+      fullName?: string;
+      phoneNumber?: string;
+      roleName?: string;
+      ambassadorLevel?: string;
+      referralCode?: string;
+      referredByFullName?: string;
+      totalSalesAmount?: number;
+      points?: number;
+      children?: TreeNode[];
+    };
+
+    const formatRoleAndStatus = (roleName?: string, ambLevel?: string) => {
+      const r = (roleName || "").toUpperCase();
+      const lvl = (ambLevel || "").toUpperCase();
+      const degMatch = lvl.match(/(\d)/);
+      const deg = degMatch ? degMatch[1] : r === "AMDPLUS" ? "5" : r === "AMD" ? "1" : "";
+
+      if (r === "AMDPLUS") {
+        return { level: `Ambassador ${deg} (A${deg}+)`, status: `A${deg}+` };
+      }
+      if (r === "AMD" || lvl.includes("AMBASSADOR")) {
+        const d = deg || "1";
+        return { level: `Ambassador ${d} (A${d})`, status: `A${d}` };
+      }
+      if (r === "KAMPPLUS") {
+        return { level: "Kompanyon+ (K+)", status: "K+" };
+      }
+      if (r === "KAMP") {
+        return { level: "Kompanyon (K)", status: "K" };
+      }
+      return { level: "Müştəri", status: "M" };
+    };
+
+    const fetchLiveNetwork = () => {
+      apiFetch<{ graph?: TreeNode[]; root?: TreeNode }>("/api/network/me/graph")
+        .then((res) => {
+          const roots: TreeNode[] = Array.isArray(res?.graph) && res.graph.length > 0
+            ? res.graph
+            : res?.root
+            ? [res.root]
+            : [];
+
+          const seen = new Set<string>();
+          const flat: typeof SAMPLE_LIST = [];
+
+          const walk = (node: TreeNode, parentName?: string) => {
+            const roleUpper = (node.roleName || "").toUpperCase();
+            const isNetworkMember =
+              node.id != null &&
+              !["ADMIN", "MODERATOR", "COMPANY"].includes(roleUpper) &&
+              node.fullName &&
+              node.fullName.toLowerCase() !== "şirkət";
+
+            if (isNetworkMember) {
+              const key = String(node.id);
+              if (!seen.has(key)) {
+                seen.add(key);
+                const { level, status } = formatRoleAndStatus(node.roleName, node.ambassadorLevel);
+                const sales = Number(node.totalSalesAmount || 0);
+                const pts = Number(node.points || 0);
+                const turnoverVal = sales > 0 ? sales : pts * 1000;
+                flat.push({
+                  ref: node.referralCode || String(node.id).padStart(5, "0"),
+                  name: node.fullName || "Adsız",
+                  leader: node.referredByFullName || parentName || "Şirkət",
+                  date: "Canlı baza",
+                  turnover: `${turnoverVal.toLocaleString()} ₼`,
+                  level,
+                  phone: node.phoneNumber || "—",
+                  status,
+                });
+              }
+            }
+
+            if (Array.isArray(node.children)) {
+              for (const child of node.children) {
+                walk(child, isNetworkMember ? node.fullName : parentName);
+              }
+            }
+          };
+
+          for (const r of roots) walk(r);
+
+          if (flat.length > 0) {
+            setMembers(flat);
+            setIsLive(true);
+          }
+        })
+        .catch(() => {
+          // Keep fallback list if network call fails
+        });
+
+      apiFetch<{ referralLink?: string; referralCode?: string }>("/api/network/referral-link")
+        .then((res) => {
+          if (res?.referralCode) {
+            setReferralLink(`https://www.azestetikclub.az/referral-register?ref=${res.referralCode}`);
+          } else if (res?.referralLink) {
+            setReferralLink(res.referralLink);
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchLiveNetwork();
+    const timer = setInterval(fetchLiveNetwork, 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const maxSlide = 4; // 1/5 .. 5/5
   const visibleLevels = CAREER_LEVELS.slice(slide, slide + 4);
 
   const copyLink = () => {
-    navigator.clipboard.writeText("https://www.azestetikclub.az/signup?ref=JB298QK9");
+    navigator.clipboard.writeText(referralLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -390,7 +479,15 @@ export default function BranchesPage() {
       {/* Section 4: Kampanyonlar Siyahısı */}
       <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.09] flex items-center justify-between">
-          <h2 className="text-base font-semibold">Kampanyonlar Siyahısı</h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-base font-semibold">Kompanyonlar Siyahısı</h2>
+            {isLive && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Canlı baza
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={exportCsv}
