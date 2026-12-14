@@ -5,9 +5,9 @@ export const metadata: Metadata = {
   title: "AzEstetik Club",
   description: "AzEstetik Club İdarəetmə və Analitika Paneli",
   icons: {
-    icon: "/logo.png",
-    shortcut: "/logo.png",
-    apple: "/logo.png",
+    icon: "/favicon-mark.png",
+    shortcut: "/favicon-mark.png",
+    apple: "/favicon-mark.png",
   },
 };
 
