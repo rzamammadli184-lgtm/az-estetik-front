@@ -1,0 +1,708 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import AppShell from "@/components/AppShell";
+import { apiFetch, getAccessToken } from "@/lib/api";
+import clubBaza from "@/data/club-baza.json";
+import {
+  Search,
+  UserPlus,
+  GitFork,
+  List,
+  Users,
+  UserCheck,
+  ChevronRight,
+  ChevronDown,
+  X,
+} from "lucide-react";
+
+interface TreeNode {
+  id: string;
+  initials: string;
+  name: string;
+  phone: string;
+  level: string;
+  status: string;
+  points: number;
+  teamCount: number;
+  children?: TreeNode[];
+}
+
+function buildHierarchy(
+  rows: Array<{
+    ref: string;
+    name: string;
+    points: number | string;
+    leader: string;
+    status: string;
+    phone: string;
+  }>
+): TreeNode {
+  const nodes: TreeNode[] = rows.map((r, idx) => {
+    const parts = r.name.trim().split(/\s+/);
+    const initials =
+      parts.length >= 2
+        ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+        : r.name.slice(0, 2).toUpperCase();
+    return {
+      id: r.ref || String(idx + 1),
+      initials,
+      name: r.name.trim(),
+      phone: r.phone || "—",
+      level: r.status || "K",
+      status: r.status === "A+" ? "Ambassador+" : r.status === "A" ? "Ambassador" : "Kompanyon",
+      points: Number(String(r.points).replace(",", ".") || 0),
+      teamCount: 0,
+      children: [],
+    };
+  });
+
+  const rootChildren: TreeNode[] = [];
+
+  rows.forEach((r, idx) => {
+    const node = nodes[idx];
+    const leaderName = (r.leader || "Şirkət").trim().toLowerCase();
+    if (r.status === "A+" || !leaderName || leaderName === "şirkət") {
+      rootChildren.push(node);
+      return;
+    }
+    const parent = nodes.find(
+      (n, pIdx) =>
+        pIdx !== idx &&
+        (n.name.toLowerCase() === leaderName ||
+          n.name.toLowerCase().startsWith(leaderName))
+    );
+    if (parent) {
+      parent.children = parent.children || [];
+      parent.children.push(node);
+    } else {
+      rootChildren.push(node);
+    }
+  });
+
+  const countTeam = (n: TreeNode): number => {
+    const ch = n.children || [];
+    n.teamCount = ch.reduce((acc, c) => acc + 1 + countTeam(c), 0);
+    if (n.status === "Ambassador" || n.status === "Ambassador+") {
+      const ambCount = ch.filter(
+        (c) => c.status === "Ambassador" || c.status === "Ambassador+"
+      ).length;
+      const deg =
+        n.status === "Ambassador+" || ambCount >= 16
+          ? 5
+          : ambCount >= 8
+          ? 4
+          : ambCount >= 4
+          ? 3
+          : ambCount >= 2
+          ? 2
+          : 1;
+      n.level = `Ambassador ${deg}`;
+    } else {
+      n.level = "Kompanyon";
+    }
+    return n.teamCount;
+  };
+  rootChildren.forEach(countTeam);
+
+  return {
+    id: "root",
+    initials: "Ş",
+    name: "Şirkət",
+    phone: "994000000000",
+    level: "—",
+    status: "ADMIN",
+    points: 0,
+    teamCount: rows.length,
+    children: rootChildren,
+  };
+}
+
+const TREE_DATA: TreeNode = buildHierarchy(
+  clubBaza as Array<{
+    ref: string;
+    name: string;
+    points: number | string;
+    leader: string;
+    status: string;
+    phone: string;
+  }>
+);
+
+export default function TreePage() {
+  const [view, setView] = useState<"qrafik" | "siyahi">("qrafik");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("Bütün statuslar");
+  const [selectedNode, setSelectedNode] = useState<TreeNode | null>(
+    TREE_DATA.children?.[0] || null
+  );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ root: true });
+  const [expandedGraph, setExpandedGraph] = useState<Record<string, boolean>>({ root: true });
+  const [treeRoot, setTreeRoot] = useState<TreeNode>(TREE_DATA);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newStatus, setNewStatus] = useState("KAMP");
+  const [newPoints, setNewPoints] = useState("0");
+  const [newLeaderId, setNewLeaderId] = useState("root");
+
+  const handleAddEmployee = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newPhone.trim()) return;
+    const parts = newName.trim().split(/\s+/);
+    const initials =
+      parts.length >= 2
+        ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+        : newName.slice(0, 2).toUpperCase();
+
+    const newNode: TreeNode = {
+      id: `new-${Date.now()}`,
+      initials,
+      name: newName.trim(),
+      phone: newPhone.trim(),
+      level: newStatus === "AMBPLUS" ? "A+" : newStatus === "AMB" ? "A" : "K",
+      status: newStatus,
+      points: Number(newPoints) || 0,
+      teamCount: 0,
+      children: [],
+    };
+
+    const insertNode = (n: TreeNode): TreeNode => {
+      if (n.id === newLeaderId) {
+        return {
+          ...n,
+          teamCount: n.teamCount + 1,
+          children: [newNode, ...(n.children || [])],
+        };
+      }
+      if (!n.children?.length) return n;
+      return {
+        ...n,
+        children: n.children.map(insertNode),
+      };
+    };
+
+    setTreeRoot((prev) => insertNode(prev));
+    setExpandedGraph((prev) => ({ ...prev, [newLeaderId]: true }));
+    setSelectedNode(newNode);
+    setShowAddModal(false);
+    setNewName("");
+    setNewPhone("");
+    setNewPoints("0");
+  };
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token || token === "test-admin-token") return;
+
+    apiFetch<Array<Record<string, unknown>> | { members?: Array<Record<string, unknown>> }>("/v1/network")
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.members || [];
+        if (list.length > 0) {
+          const mapped: TreeNode[] = list.slice(0, 30).map((u, idx) => {
+            const fullName = String(u.fullName || `Üzv #${idx + 1}`);
+            const parts = fullName.trim().split(/\s+/);
+            const initials =
+              parts.length >= 2
+                ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+                : fullName.slice(0, 2).toUpperCase();
+            return {
+              id: String(u.id || idx + 1),
+              initials,
+              name: fullName,
+              phone: String(u.phoneNumber || "—"),
+              level: String(u.level || "A"),
+              status: String(u.roleName || "AMB").replace("AMD", "AMB"),
+              points: Number(u.points || 0),
+              teamCount: Number(u.teamCount || 0),
+            };
+          });
+          setTreeRoot((prev) => ({
+            ...prev,
+            teamCount: list.length,
+            children: mapped,
+          }));
+          if (mapped[0]) setSelectedNode(mapped[0]);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const matchesSearch = (name: string, q: string) => {
+    const target = name.toLowerCase();
+    const words = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return words.every((w) =>
+      target.includes(w) || (w.length >= 4 && target.includes(w.slice(0, 4)))
+    );
+  };
+
+  const filterTreePreservePath = (nodes: TreeNode[]): TreeNode[] => {
+    const result: TreeNode[] = [];
+    for (const n of nodes) {
+      const selfMatches =
+        (!query.trim() || matchesSearch(n.name, query)) &&
+        (statusFilter === "Bütün statuslar" || n.status === statusFilter);
+      const filteredKids = filterTreePreservePath(n.children || []);
+      if (selfMatches || filteredKids.length > 0) {
+        result.push({
+          ...n,
+          children: filteredKids.length > 0 ? filteredKids : n.children,
+        });
+      }
+    }
+    return result;
+  };
+
+  const children =
+    query.trim() || statusFilter !== "Bütün statuslar"
+      ? filterTreePreservePath(treeRoot.children || [])
+      : treeRoot.children || [];
+
+  return (
+    <AppShell>
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+          Şəbəkə Qrafiki
+        </h1>
+        <p className="text-sm text-[#94A3A0] mt-1">İyerarxik komanda strukturu</p>
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 mb-5">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 text-[#64736D] absolute left-3.5 top-3" />
+          <input
+            type="text"
+            placeholder="Ad axtar — Enter ilə qrafikdə tap..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full rounded-xl bg-white/[0.035] border border-white/[0.09] pl-10 pr-4 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+        </div>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-xl bg-[#0A1512] border border-white/[0.09] px-3.5 py-2.5 text-xs text-white focus:outline-none"
+        >
+          <option>Bütün statuslar</option>
+          <option>Ambassador+</option>
+          <option>Ambassador</option>
+          <option>Kompanyon</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={() => setShowAddModal(true)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/[0.05] border border-white/[0.09] px-4 py-2.5 text-xs font-semibold hover:bg-white/[0.08] transition"
+        >
+          <UserPlus className="h-4 w-4 text-emerald-400" />
+          <span>Yeni Əməkdaş</span>
+        </button>
+
+        <div className="inline-flex rounded-xl bg-white/[0.035] border border-white/[0.09] p-1">
+          <button
+            type="button"
+            onClick={() => setView("qrafik")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              view === "qrafik"
+                ? "bg-emerald-500 text-slate-950"
+                : "text-[#94A3A0] hover:text-white"
+            }`}
+          >
+            <GitFork className="h-3.5 w-3.5" />
+            <span>Qrafik</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("siyahi")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              view === "siyahi"
+                ? "bg-emerald-500 text-slate-950"
+                : "text-[#94A3A0] hover:text-white"
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>Siyahı</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-4 flex items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+            <Users className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xl font-bold">519</div>
+            <div className="text-[11px] text-[#94A3A0]">Ümumi Üzv</div>
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-4 flex items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-400 flex items-center justify-center">
+            <UserCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xl font-bold">37</div>
+            <div className="text-[11px] text-[#94A3A0]">Kök Rəhbər</div>
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-4 flex items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+            <GitFork className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xl font-bold">6</div>
+            <div className="text-[11px] text-[#94A3A0]">Maks. Dərinlik</div>
+          </div>
+        </div>
+        <div className="rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/35 p-3.5 flex flex-col justify-center">
+          {selectedNode ? (
+            <>
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+                <span className="text-xs font-bold text-emerald-400 truncate">
+                  {selectedNode.name}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#94A3A0] flex items-center justify-between gap-2">
+                <span>{selectedNode.phone}</span>
+                <span className="font-semibold text-white">{selectedNode.level}</span>
+              </div>
+              <div className="text-[11px] text-[#94A3A0] flex items-center justify-between gap-2 mt-0.5">
+                <span className="text-emerald-400 font-semibold">{selectedNode.points} bal</span>
+                <span>Alt komanda: {selectedNode.teamCount} nəfər</span>
+              </div>
+            </>
+          ) : (
+            <div className="text-xs text-[#94A3A0]">Düyün seçin</div>
+          )}
+        </div>
+      </div>
+
+      {/* View Content */}
+      {view === "qrafik" ? (
+        (() => {
+          type PlacedNode = { node: TreeNode; x: number; y: number; parentX?: number; parentY?: number };
+          const placed: PlacedNode[] = [];
+          let currentY = 36;
+          const stepY = 34;
+          const stepX = 220;
+
+          const placeNode = (
+            node: TreeNode,
+            depth: number,
+            parentX?: number,
+            parentY?: number
+          ): number => {
+            const kids =
+              depth === 0
+                ? children
+                : query.trim() || expandedGraph[node.id]
+                ? node.children || []
+                : [];
+
+            if (kids.length === 0) {
+              const y = currentY;
+              currentY += stepY;
+              placed.push({ node, x: 60 + depth * stepX, y, parentX, parentY });
+              return y;
+            }
+
+            const myX = 60 + depth * stepX;
+            const firstChildIdx = placed.length;
+            const childYs = kids.map((k) => placeNode(k, depth + 1, myX, 0));
+            const myY = (childYs[0] + childYs[childYs.length - 1]) / 2;
+
+            // Update parentY for direct children
+            for (let i = firstChildIdx; i < placed.length; i++) {
+              if (placed[i].x === myX + stepX) {
+                placed[i].parentY = myY;
+              }
+            }
+            placed.push({ node, x: myX, y: myY, parentX, parentY });
+            return myY;
+          };
+
+          placeNode(treeRoot, 0);
+          const svgHeight = Math.max(420, currentY + 40);
+          const maxDepth = Math.max(...placed.map((p) => p.x), 600);
+          const svgWidth = maxDepth + 240;
+
+          return (
+            <div className="rounded-2xl bg-white/[0.03] border border-white/[0.09] p-6 h-[560px] relative overflow-hidden flex flex-col lg:flex-row items-start justify-between gap-6">
+              {/* Interactive Scrollable Multi-Level SVG Tree */}
+              <div className="flex-1 h-full overflow-auto w-full pr-2">
+                <svg
+                  viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                  style={{ width: `${svgWidth}px`, height: `${svgHeight}px` }}
+                >
+                  {placed.map((p) => {
+                    if (p.parentX == null || p.parentY == null) return null;
+                    const isSelected = selectedNode?.id === p.node.id;
+                    const midX = (p.parentX + p.x) / 2;
+                    return (
+                      <path
+                        key={`edge-${p.node.id}`}
+                        d={`M ${p.parentX} ${p.parentY} C ${midX} ${p.parentY}, ${midX} ${p.y}, ${p.x} ${p.y}`}
+                        fill="none"
+                        stroke={isSelected ? "#34D399" : "rgba(52,211,153,0.28)"}
+                        strokeWidth={isSelected ? "2" : "1.2"}
+                        className="transition-all duration-300"
+                      />
+                    );
+                  })}
+
+                  {placed.map((p) => {
+                    const isSelected = selectedNode?.id === p.node.id;
+                    const hasKids = (p.node.children?.length || 0) > 0;
+                    const isExpanded = !!expandedGraph[p.node.id];
+                    return (
+                      <g
+                        key={`node-${p.node.id}`}
+                        onClick={() => {
+                          setSelectedNode(p.node);
+                          if (hasKids && p.node.id !== "root") {
+                            setExpandedGraph((prev) => ({
+                              ...prev,
+                              [p.node.id]: !prev[p.node.id],
+                            }));
+                          }
+                        }}
+                        className="cursor-pointer group"
+                      >
+                        {isSelected && (
+                          <circle
+                            cx={p.x}
+                            cy={p.y}
+                            r="12"
+                            className="fill-emerald-400/20 animate-ping"
+                          />
+                        )}
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={hasKids ? "6.5" : "5"}
+                          className={`transition-all duration-300 ${
+                            isSelected
+                              ? "fill-white stroke-emerald-400"
+                              : isExpanded
+                              ? "fill-emerald-500 stroke-emerald-300"
+                              : "fill-[#0A1512] stroke-emerald-400 group-hover:fill-emerald-400/40"
+                          }`}
+                          strokeWidth="2"
+                        />
+                        <text
+                          x={p.x + 12}
+                          y={p.y + 4}
+                          className={`text-[11px] transition-all duration-300 ${
+                            isSelected
+                              ? "fill-emerald-300 font-semibold"
+                              : "fill-white/80 group-hover:fill-white"
+                          }`}
+                        >
+                          {p.node.name}
+                          {hasKids && p.node.id !== "root"
+                            ? ` (${p.node.children?.length})`
+                            : ""}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+          );
+        })()
+      ) : (
+        /* Siyahı View */
+        <div className="rounded-2xl bg-white/[0.03] border border-white/[0.09] p-4 space-y-2">
+          <div
+            onClick={() => setExpanded((e) => ({ ...e, root: !e.root }))}
+            className="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/30 p-3.5 flex items-center justify-between cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-full bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
+                {TREE_DATA.initials}
+              </div>
+              <div>
+                <div className="text-sm font-semibold">{TREE_DATA.name}</div>
+                <div className="text-[11px] text-[#94A3A0]">
+                  {TREE_DATA.phone} • Səv: {TREE_DATA.level}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
+                {TREE_DATA.status}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-emerald-400 font-semibold">
+                {TREE_DATA.teamCount} nəfər
+              </span>
+              {expanded.root ? (
+                <ChevronDown className="h-4 w-4 text-[#94A3A0]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[#94A3A0]" />
+              )}
+            </div>
+          </div>
+
+          {expanded.root && (
+            <div className="pl-5 border-l border-white/10 space-y-2">
+              {children.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-3.5 flex items-center justify-between hover:bg-white/[0.06] transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-full bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
+                      {c.initials}
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">{c.name}</div>
+                      <div className="text-[11px] text-[#94A3A0]">
+                        {c.phone} • Səv: {c.level}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
+                      {c.status}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-emerald-400 font-semibold">
+                      {c.teamCount} nəfər
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#64736D]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Add Employee Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0A1512] border border-white/15 overflow-hidden shadow-2xl">
+            <div className="bg-emerald-500 px-6 py-4 flex items-center justify-between text-slate-950">
+              <div className="w-6" />
+              <h3 className="text-base font-bold">+ Yeni Əməkdaş</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="h-7 w-7 rounded-full bg-black/15 flex items-center justify-center hover:bg-black/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddEmployee} className="p-6 space-y-4 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                  AD SOYAD
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                  TELEFON
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                  STATUS
+                </label>
+                <select
+                  value={newStatus}
+                  onChange={(e) => setNewStatus(e.target.value)}
+                  className="w-full rounded-xl bg-[#07110F] border border-white/[0.09] px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                >
+                  <option value="AMB">Sahə Ambassadoru (A)</option>
+                  <option value="AMBPLUS">Şirkət Ambassadoru (A+)</option>
+                  <option value="KAMP">Kompanyon (K)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    SƏVİYYƏ
+                  </label>
+                  <input
+                    type="number"
+                    defaultValue={1}
+                    min={1}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    XAL
+                  </label>
+                  <input
+                    type="number"
+                    value={newPoints}
+                    onChange={(e) => setNewPoints(e.target.value)}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                  QRUP RƏHBƏRİ
+                </label>
+                <select
+                  value={newLeaderId}
+                  onChange={(e) => setNewLeaderId(e.target.value)}
+                  className="w-full rounded-xl bg-[#07110F] border border-white/[0.09] px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                >
+                  <option value="root">Şirkət (Kök)</option>
+                  {(treeRoot.children || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="rounded-xl bg-white/[0.06] border border-white/[0.09] px-5 py-2.5 text-xs font-semibold hover:bg-white/[0.1] transition"
+                >
+                  İmtina
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+                >
+                  Əlavə Et
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

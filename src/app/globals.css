@@ -1,26 +1,43 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Dark mode: Neutral Obsidian + Crisp White collaboration (green only as restrained accent) */
+[data-theme="dark"] {
+  background-color: #0b0d10;
+}
+[data-theme="dark"] .text-\[\#94A3A0\] {
+  color: #a1a1aa;
+}
+[data-theme="dark"] .text-\[\#64736D\] {
+  color: #71717a;
+}
+[data-theme="dark"] [class*="bg-white/\[0.03"] {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* Light mode: fix dark selects/inputs and add crisp brand-tinted strokes */
+[data-theme="light"] [class*="border-white/"] {
+  border-color: rgba(0, 166, 81, 0.20) !important;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+[data-theme="light"] [class*="bg-white/\[0.03"],
+[data-theme="light"] [class*="bg-white/\[0.04"],
+[data-theme="light"] [class*="bg-white/\[0.05"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+[data-theme="light"] select,
+[data-theme="light"] input,
+[data-theme="light"] textarea {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+[data-theme="light"] .text-white {
+  color: #0f172a;
+}
+[data-theme="light"] .text-\[\#94A3A0\] {
+  color: #475569;
+}
+[data-theme="light"] .text-\[\#64736D\] {
+  color: #64748b;
 }
