@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Phone, ShieldCheck, ArrowRight, ArrowLeft } from "lucide-react";
 import { apiFetch, setAccessToken } from "@/lib/api";
 
 export default function SignInPage() {
@@ -59,10 +60,13 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const normalized = normalizePhone(phone);
-      const res = await apiFetch<{ accessToken: string }>("/v1/auth/verify/phone-otp", {
-        method: "POST",
-        body: JSON.stringify({ phoneNumber: normalized, otp }),
-      });
+      const res = await apiFetch<{ accessToken: string }>(
+        "/v1/auth/verify/phone-otp",
+        {
+          method: "POST",
+          body: JSON.stringify({ phoneNumber: normalized, otp }),
+        }
+      );
       if (res?.accessToken) {
         setAccessToken(res.accessToken);
         router.push("/dashboard");
@@ -75,24 +79,32 @@ export default function SignInPage() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-emerald-100 p-8">
-        <div className="text-center mb-6">
+    <main className="min-h-screen bg-[#0B0D10] text-white relative overflow-hidden flex items-center justify-center p-4">
+      {/* Subtle Ambient Glows */}
+      <div className="pointer-events-none fixed inset-0">
+        <div className="absolute -top-32 -left-32 h-96 w-96 rounded-full bg-emerald-500/15 blur-[130px]" />
+        <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-teal-500/10 blur-[130px]" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white/[0.04] backdrop-blur-2xl border border-white/10 p-8 shadow-[0_24px_64px_rgba(0,0,0,0.5)]">
+        <div className="text-center mb-7">
           <img
-            src="/logo.png"
+            src="/logo-dark.png"
             alt="AzEstetik Group"
-            className="h-10 w-auto mx-auto mb-3 object-contain"
+            className="h-9 w-auto mx-auto mb-5 object-contain"
           />
-          <h1 className="text-2xl font-bold text-gray-900">AzEstetik Club</h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {step === "phone" ? "Platformaya Giriş" : "OTP Təsdiqi"}
+          </h1>
+          <p className="text-xs text-[#A1A1AA] mt-1.5">
             {step === "phone"
-              ? "Telefon nömrənizlə daxil olun"
-              : "Telefonunuza gələn 6 rəqəmli kodu daxil edin"}
+              ? "AzEstetik Club hesabınıza telefon nömrənizlə daxil olun"
+              : "Telefonunuza göndərilən 6 rəqəmli təsdiq kodunu daxil edin"}
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          <div className="mb-5 rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 text-xs text-red-400">
             {error}
           </div>
         )}
@@ -100,58 +112,76 @@ export default function SignInPage() {
         {step === "phone" ? (
           <form onSubmit={handleSendOtp} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Telefon nömrəsi
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">
+                Mobil nömrə
               </label>
-              <input
-                type="tel"
-                required
-                placeholder="055 289 69 54"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-              />
+              <div className="flex gap-2">
+                <div className="rounded-xl bg-white/[0.05] border border-white/10 px-3 py-2.5 text-xs font-semibold text-white/80 flex items-center shrink-0">
+                  🇦🇿 +994
+                </div>
+                <div className="relative flex-1">
+                  <Phone className="h-4 w-4 text-[#71717A] absolute left-3.5 top-3" />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="55 289 69 54"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/10 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#71717A] focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
             >
-              {loading ? "Göndərilir..." : "Davam et"}
+              <span>{loading ? "Göndərilir..." : "Davam et"}</span>
+              <ArrowRight className="h-4 w-4" />
             </button>
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                OTP Kod
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">
+                6 rəqəmli OTP kod
               </label>
               <input
                 type="text"
                 required
                 maxLength={6}
-                placeholder="123456"
+                placeholder="• • • • • •"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 px-4 py-2.5 text-center tracking-widest text-lg font-semibold text-gray-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                className="w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-center tracking-[0.4em] text-lg font-bold text-white placeholder:text-[#71717A] focus:border-emerald-500 focus:outline-none"
               />
             </div>
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
             >
-              {loading ? "Yoxlanılır..." : "Təsdiqlə və daxil ol"}
+              <ShieldCheck className="h-4 w-4" />
+              <span>{loading ? "Yoxlanılır..." : "Təsdiqlə və daxil ol"}</span>
             </button>
+
             <button
               type="button"
               onClick={() => setStep("phone")}
-              className="w-full text-sm text-gray-500 hover:text-gray-700"
+              className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-[#A1A1AA] hover:text-white transition pt-1"
             >
-              Nömrəni dəyiş
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Nömrəni dəyiş</span>
             </button>
           </form>
         )}
+
+        <div className="mt-7 pt-5 border-t border-white/10 text-center text-[11px] text-[#71717A]">
+          © 2026 AzEstetik Group • Təhlükəsiz SMS OTP Girişi
+        </div>
       </div>
     </main>
   );
