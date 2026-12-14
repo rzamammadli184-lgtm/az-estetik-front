@@ -32,12 +32,16 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const normalized = normalizePhone(phone);
-      const res = await apiFetch<{ accessToken?: string }>("/v1/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ phoneNumber: normalized }),
-      });
-      if (res?.accessToken) {
-        setAccessToken(res.accessToken);
+      const res = await apiFetch<{ token?: string; accessToken?: string }>(
+        "/v1/auth/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ phoneNumber: normalized }),
+        }
+      );
+      const jwt = res?.token || res?.accessToken;
+      if (jwt) {
+        setAccessToken(jwt);
         router.push("/dashboard");
       } else {
         setStep("otp");
@@ -60,15 +64,16 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const normalized = normalizePhone(phone);
-      const res = await apiFetch<{ accessToken: string }>(
+      const res = await apiFetch<{ token?: string; accessToken?: string }>(
         "/v1/auth/verify/phone-otp",
         {
           method: "POST",
           body: JSON.stringify({ phoneNumber: normalized, otp }),
         }
       );
-      if (res?.accessToken) {
-        setAccessToken(res.accessToken);
+      const jwt = res?.token || res?.accessToken;
+      if (jwt) {
+        setAccessToken(jwt);
         router.push("/dashboard");
       }
     } catch (err) {
