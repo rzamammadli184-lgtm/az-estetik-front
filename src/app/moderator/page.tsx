@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import clubBaza from "@/data/club-baza.json";
 import {
+  DEFAULT_PRODUCTS,
+  loadAllProducts,
+  saveAllProducts,
+  ProductItem,
+} from "@/data/defaultProducts";
+import {
   Search,
   RefreshCw,
   Plus,
@@ -69,40 +75,100 @@ export default function ModeratorPage() {
   const [file, setFile] = useState<File | null>(null);
   const [importMsg, setImportMsg] = useState<string | null>(null);
 
-  // Add product
+  // Add / Edit product
+  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [prodName, setProdName] = useState("");
   const [prodCategory, setProdCategory] = useState("Lazer epilyasiya");
   const [prodPrice, setProdPrice] = useState("25000");
   const [prodImages, setProdImages] = useState("");
   const [prodDesc, setProdDesc] = useState("");
-  const [prodSaved, setProdSaved] = useState(false);
+  const [prodDetails, setProdDetails] = useState("");
+  const [prodSpecs, setProdSpecs] = useState("");
+  const [prodSaved, setProdSaved] = useState<string | null>(null);
 
-  const handleAddProduct = (e: React.FormEvent) => {
+  useEffect(() => {
+    setCatalogProducts(loadAllProducts());
+  }, []);
+
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setProdName("");
+    setProdCategory("Lazer epilyasiya");
+    setProdPrice("25000");
+    setProdImages("");
+    setProdDesc("");
+    setProdDetails("");
+    setProdSpecs("");
+  };
+
+  const startEditProduct = (p: ProductItem) => {
+    setEditingProductId(p.id);
+    setProdName(p.name);
+    setProdCategory(p.category);
+    setProdPrice(String(p.price));
+    setProdImages((p.images || []).join(", "));
+    setProdDesc(p.shortDesc || "");
+    setProdDetails(p.details || "");
+    setProdSpecs((p.specs || []).join("\n"));
+  };
+
+  const deleteProduct = (id: number) => {
+    const next = catalogProducts.filter((p) => p.id !== id);
+    setCatalogProducts(next);
+    saveAllProducts(next);
+    if (editingProductId === id) resetProductForm();
+  };
+
+  const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
     if (!prodName.trim()) return;
     const imgs = prodImages
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const newProd = {
-      id: Date.now(),
-      name: prodName.trim(),
-      category: prodCategory,
-      price: Number(prodPrice) || 25000,
-      images: imgs.length > 0 ? imgs : ["https://azestetik.az/uploads/products/f05689da1966-sm.webp"],
-      detailUrl: "https://azestetik.az/mehsullar",
-      shortDesc: prodDesc.trim() || "Peşəkar estetik cihaz",
-      details: prodDesc.trim() || "Peşəkar estetik cihaz",
-      specs: ["Rəsmi zəmanət və təlim daxildir"],
-    };
-    const raw = localStorage.getItem("azestetik-custom-products");
-    const existing = raw ? JSON.parse(raw) : [];
-    localStorage.setItem("azestetik-custom-products", JSON.stringify([newProd, ...existing]));
-    setProdName("");
-    setProdImages("");
-    setProdDesc("");
-    setProdSaved(true);
-    setTimeout(() => setProdSaved(false), 2500);
+    const specsList = prodSpecs
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    let next: ProductItem[];
+    if (editingProductId !== null) {
+      next = catalogProducts.map((p) =>
+        p.id === editingProductId
+          ? {
+              ...p,
+              name: prodName.trim(),
+              category: prodCategory,
+              price: Number(prodPrice) || p.price,
+              images: imgs.length > 0 ? imgs : p.images,
+              shortDesc: prodDesc.trim() || p.shortDesc,
+              details: prodDetails.trim() || prodDesc.trim() || p.details,
+              specs: specsList.length > 0 ? specsList : p.specs,
+            }
+          : p
+      );
+      setProdSaved("✓ Məhsul uğurla yeniləndi (/products səhifəsində əks olundu)");
+    } else {
+      const newProd: ProductItem = {
+        id: Date.now(),
+        name: prodName.trim(),
+        category: prodCategory,
+        price: Number(prodPrice) || 25000,
+        images: imgs.length > 0 ? imgs : ["https://azestetik.az/uploads/products/f05689da1966-sm.webp"],
+        detailUrl: "https://azestetik.az/mehsullar",
+        shortDesc: prodDesc.trim() || "Peşəkar estetik cihaz",
+        details: prodDetails.trim() || prodDesc.trim() || "Peşəkar estetik cihaz",
+        specs: specsList.length > 0 ? specsList : ["Rəsmi zəmanət və təlim daxildir"],
+      };
+      next = [newProd, ...catalogProducts];
+      setProdSaved("✓ Yeni məhsul əlavə edildi (/products səhifəsində görünəcək)");
+    }
+
+    setCatalogProducts(next);
+    saveAllProducts(next);
+    resetProductForm();
+    setTimeout(() => setProdSaved(null), 3000);
   };
 
   useEffect(() => {
@@ -511,68 +577,148 @@ export default function ModeratorPage() {
         </form>
       </div>
 
-      {/* Add Product Section */}
-      <form
-        onSubmit={handleAddProduct}
-        className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 mb-5 space-y-3.5 text-xs"
-      >
-        <h2 className="text-sm font-semibold">Yeni Məhsul Əlavə Et</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* Add / Edit Products Section */}
+      <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 mb-5 space-y-5 text-xs">
+        <form onSubmit={handleSaveProduct} className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">
+              {editingProductId !== null ? "Məhsulu Redaktə Et" : "Məhsul İdarəetməsi (Əlavə Et / Redaktə Et)"}
+            </h2>
+            {editingProductId !== null && (
+              <button
+                type="button"
+                onClick={resetProductForm}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-[#94A3A0] hover:text-white transition"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Redaktəni ləğv et</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              required
+              placeholder="Məhsulun adı *"
+              value={prodName}
+              onChange={(e) => setProdName(e.target.value)}
+              className="rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+            <select
+              value={prodCategory}
+              onChange={(e) => setProdCategory(e.target.value)}
+              className="rounded-xl bg-[#07110F] border border-white/[0.09] px-3.5 py-2 text-sm text-white focus:outline-none"
+            >
+              <option>Lazer epilyasiya</option>
+              <option>Bədən formalaşdırma</option>
+              <option>Elektroepilyasiya</option>
+            </select>
+            <input
+              type="number"
+              required
+              placeholder="Qiymət (AZN) *"
+              value={prodPrice}
+              onChange={(e) => setProdPrice(e.target.value)}
+              className="rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
           <input
             type="text"
-            required
-            placeholder="Məhsulun adı *"
-            value={prodName}
-            onChange={(e) => setProdName(e.target.value)}
-            className="rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            placeholder="Şəkil URL-ləri (vergüllə ayırın: https://..., https://...)"
+            value={prodImages}
+            onChange={(e) => setProdImages(e.target.value)}
+            className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
           />
-          <select
-            value={prodCategory}
-            onChange={(e) => setProdCategory(e.target.value)}
-            className="rounded-xl bg-[#07110F] border border-white/[0.09] px-3.5 py-2 text-sm text-white focus:outline-none"
-          >
-            <option>Lazer epilyasiya</option>
-            <option>Bədən formalaşdırma</option>
-            <option>Elektroepilyasiya</option>
-          </select>
           <input
-            type="number"
-            required
-            placeholder="Qiymət (AZN) *"
-            value={prodPrice}
-            onChange={(e) => setProdPrice(e.target.value)}
-            className="rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            type="text"
+            placeholder="Qısa təsvir"
+            value={prodDesc}
+            onChange={(e) => setProdDesc(e.target.value)}
+            className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
           />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <textarea
+              rows={3}
+              placeholder="Ətraflı məlumat (detallar)"
+              value={prodDetails}
+              onChange={(e) => setProdDetails(e.target.value)}
+              className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none resize-none"
+            />
+            <textarea
+              rows={3}
+              placeholder="Texniki göstəricilər (hər sətirdə 1 xüsusiyyət)"
+              value={prodSpecs}
+              onChange={(e) => setProdSpecs(e.target.value)}
+              className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none resize-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+            >
+              {editingProductId !== null ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <span>{editingProductId !== null ? "Məhsulu Yenilə" : "Yeni Məhsul Əlavə Et"}</span>
+            </button>
+            {prodSaved && <span className="text-emerald-400 font-medium">{prodSaved}</span>}
+          </div>
+        </form>
+
+        {/* All Products List for Editing */}
+        <div className="pt-4 border-t border-white/[0.08]">
+          <div className="text-xs font-semibold text-[#94A3A0] mb-3">
+            Bütün Məhsullar ({catalogProducts.length} cihaz) — Redaktə etmək üçün seçin
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+            {catalogProducts.map((p) => (
+              <div
+                key={p.id}
+                className={`flex items-center justify-between gap-3 rounded-xl border p-2.5 transition ${
+                  editingProductId === p.id
+                    ? "bg-emerald-500/10 border-emerald-500/40"
+                    : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.15]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={p.images?.[0] || "https://azestetik.az/uploads/products/f05689da1966-sm.webp"}
+                    alt={p.name}
+                    className="h-11 w-11 rounded-lg object-cover bg-black/30 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">{p.name}</div>
+                    <div className="text-[11px] text-[#94A3A0] truncate">
+                      {p.category} • <strong className="text-emerald-400">{p.price.toLocaleString()} ₼</strong>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => startEditProduct(p)}
+                    title="Redaktə et"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] hover:bg-emerald-500 hover:text-slate-950 px-2.5 py-1.5 text-[11px] font-semibold transition"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Redaktə</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteProduct(p.id)}
+                    title="Sil"
+                    className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-        <input
-          type="text"
-          placeholder="Şəkil URL-ləri (vergüllə ayırın: https://..., https://...)"
-          value={prodImages}
-          onChange={(e) => setProdImages(e.target.value)}
-          className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-        />
-        <input
-          type="text"
-          placeholder="Qısa təsvir"
-          value={prodDesc}
-          onChange={(e) => setProdDesc(e.target.value)}
-          className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-        />
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Məhsul Əlavə Et</span>
-          </button>
-          {prodSaved && (
-            <span className="text-emerald-400 font-medium">
-              ✓ Məhsul əlavə edildi (/products səhifəsində görünəcək)
-            </span>
-          )}
-        </div>
-      </form>
+      </div>
 
       {/* Club Baza Import */}
       <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5">
