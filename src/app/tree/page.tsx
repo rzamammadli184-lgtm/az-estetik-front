@@ -21,7 +21,7 @@ interface TreeNode {
   initials: string;
   name: string;
   phone: string;
-  leader: string;
+  leader?: string;
   date?: string;
   level: string;
   status: string;
