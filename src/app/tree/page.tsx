@@ -21,11 +21,54 @@ interface TreeNode {
   initials: string;
   name: string;
   phone: string;
+  leader: string;
+  date?: string;
   level: string;
   status: string;
   points: number;
   teamCount: number;
   children?: TreeNode[];
+}
+
+function normAz(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/ə/g, "e")
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "i")
+    .replace(/i̇/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ğ/g, "g")
+    .replace(/ş/g, "s")
+    .replace(/ç/g, "c")
+    .replace(/[().,-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function editDist1(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0,
+    j = 0,
+    diffs = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      diffs++;
+      if (diffs > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  return diffs + (a.length - i) + (b.length - j) <= 1;
 }
 
 function buildHierarchy(
@@ -34,6 +77,7 @@ function buildHierarchy(
     name: string;
     points: number | string;
     leader: string;
+    date?: string;
     status: string;
     phone: string;
   }>
@@ -49,6 +93,8 @@ function buildHierarchy(
       initials,
       name: r.name.trim(),
       phone: r.phone || "—",
+      leader: (r.leader || "Şirkət").trim(),
+      date: r.date || "—",
       level: r.status || "K",
       status: r.status === "A+" ? "Ambassador+" : r.status === "A" ? "Ambassador" : "Kompanyon",
       points: Number(String(r.points).replace(",", ".") || 0),
@@ -57,24 +103,63 @@ function buildHierarchy(
     };
   });
 
+  const normNames = nodes.map((n) => normAz(n.name));
+  const tokenLists = normNames.map((nm) => nm.split(" ").filter((t) => t.length >= 2));
+
+  const parentIndex = new Array<number>(rows.length).fill(-1);
+
+  const findParentIdx = (idx: number, rawLeader: string): number => {
+    const normL = normAz(rawLeader);
+    if (!normL || normL === "sirket") return -1;
+
+    // 1. Exact or startsWith match
+    const exact = normNames.findIndex(
+      (nm, pIdx) => pIdx !== idx && (nm === normL || nm.startsWith(normL))
+    );
+    if (exact !== -1) return exact;
+
+    // 2. Order-independent token match (handles "Sənayə Kamulova" -> "Kamulova Sənaye Vaqif",
+    //    "Məmmədova Malik" -> "Məmmədov Malik", "Ağazade Mələy" -> "Ağazadə Mələy")
+    const lTokens = normL.split(" ").filter((t) => t.length >= 2 && t !== "xanim" && t !== "bey");
+    if (lTokens.length >= 2) {
+      const match = tokenLists.findIndex((cTokens, pIdx) => {
+        if (pIdx === idx) return false;
+        return lTokens.every((lt) =>
+          cTokens.some((ct) => ct === lt || (lt.length >= 4 && editDist1(lt, ct)))
+        );
+      });
+      if (match !== -1) return match;
+    }
+
+    return -1;
+  };
+
+  // Helper to prevent cycles
+  const createsCycle = (childIdx: number, candParentIdx: number): boolean => {
+    let curr = candParentIdx;
+    const seen = new Set<number>([childIdx]);
+    while (curr !== -1) {
+      if (seen.has(curr)) return true;
+      seen.add(curr);
+      curr = parentIndex[curr];
+    }
+    return false;
+  };
+
   const rootChildren: TreeNode[] = [];
 
   rows.forEach((r, idx) => {
     const node = nodes[idx];
-    const leaderName = (r.leader || "Şirkət").trim().toLowerCase();
-    if (r.status === "A+" || !leaderName || leaderName === "şirkət") {
+    const leaderName = (r.leader || "Şirkət").trim();
+    if (r.status === "A+" || !leaderName || normAz(leaderName) === "sirket") {
       rootChildren.push(node);
       return;
     }
-    const parent = nodes.find(
-      (n, pIdx) =>
-        pIdx !== idx &&
-        (n.name.toLowerCase() === leaderName ||
-          n.name.toLowerCase().startsWith(leaderName))
-    );
-    if (parent) {
-      parent.children = parent.children || [];
-      parent.children.push(node);
+    const pIdx = findParentIdx(idx, leaderName);
+    if (pIdx !== -1 && !createsCycle(idx, pIdx)) {
+      parentIndex[idx] = pIdx;
+      nodes[pIdx].children = nodes[pIdx].children || [];
+      nodes[pIdx].children!.push(node);
     } else {
       rootChildren.push(node);
     }
@@ -110,6 +195,7 @@ function buildHierarchy(
     initials: "Ş",
     name: "Şirkət",
     phone: "994000000000",
+    leader: "—",
     level: "—",
     status: "ADMIN",
     points: 0,
@@ -136,6 +222,7 @@ export default function TreePage() {
   const [selectedNode, setSelectedNode] = useState<TreeNode | null>(
     TREE_DATA.children?.[0] || null
   );
+  const [detailModalNode, setDetailModalNode] = useState<TreeNode | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ root: true });
   const [expandedGraph, setExpandedGraph] = useState<Record<string, boolean>>({ root: true });
   const [treeRoot, setTreeRoot] = useState<TreeNode>(TREE_DATA);
@@ -160,6 +247,7 @@ export default function TreePage() {
       initials,
       name: newName.trim(),
       phone: newPhone.trim(),
+      leader: newLeaderId === "root" ? "Şirkət" : newLeaderId,
       level: newStatus === "AMBPLUS" ? "A+" : newStatus === "AMB" ? "A" : "K",
       status: newStatus,
       points: Number(newPoints) || 0,
@@ -550,36 +638,168 @@ export default function TreePage() {
           </div>
 
           {expanded.root && (
-            <div className="pl-5 border-l border-white/10 space-y-2">
-              {children.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-3.5 flex items-center justify-between hover:bg-white/[0.06] transition"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-full bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
-                      {c.initials}
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold">{c.name}</div>
-                      <div className="text-[11px] text-[#94A3A0]">
-                        {c.phone} • Səv: {c.level}
+            <div className="pl-4 sm:pl-5 border-l border-white/10 space-y-2">
+              {(() => {
+                const renderListNode = (node: TreeNode, depth: number): React.ReactNode => {
+                  const hasChildren = (node.children?.length || 0) > 0;
+                  const isOpen = !!expanded[node.id] || !!query.trim();
+                  return (
+                    <div key={node.id} className="space-y-2">
+                      <div
+                        onClick={() => {
+                          if (hasChildren) {
+                            setExpanded((p) => ({ ...p, [node.id]: !p[node.id] }));
+                          } else {
+                            setDetailModalNode(node);
+                          }
+                        }}
+                        className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-3.5 flex flex-wrap items-center justify-between gap-2 hover:bg-white/[0.06] hover:border-emerald-500/30 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="h-9 w-9 shrink-0 rounded-full bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
+                            {node.initials}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold truncate">{node.name}</div>
+                            <div className="text-[11px] text-[#94A3A0] truncate">
+                              {node.phone} • {node.level} • {depth}-ci xətt
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
+                            {node.status}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-emerald-400 font-semibold">
+                            {node.teamCount} nəfər
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailModalNode(node);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-emerald-500 hover:text-slate-950 text-[#94A3A0] font-semibold transition"
+                          >
+                            Detallar
+                          </button>
+                          {hasChildren ? (
+                            isOpen ? (
+                              <ChevronDown className="h-4 w-4 text-emerald-400" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 text-[#94A3A0]" />
+                            )
+                          ) : (
+                            <span className="w-4" />
+                          )}
+                        </div>
                       </div>
+
+                      {hasChildren && isOpen && (
+                        <div className="pl-4 sm:pl-6 border-l border-emerald-500/20 space-y-2">
+                          {node.children!.map((child) => renderListNode(child, depth + 1))}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
-                      {c.status}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-emerald-400 font-semibold">
-                      {c.teamCount} nəfər
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-[#64736D]" />
-                  </div>
-                </div>
-              ))}
+                  );
+                };
+
+                return children.map((c) => renderListNode(c, 1));
+              })()}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Member Details Modal (All Depths) */}
+      {detailModalNode && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDetailModalNode(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#0F1317] border border-white/[0.12] overflow-hidden shadow-2xl max-h-[88vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-11 w-11 shrink-0 rounded-full bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center">
+                  {detailModalNode.initials}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold truncate">{detailModalNode.name}</h3>
+                  <div className="text-xs text-[#94A3A0]">
+                    #{detailModalNode.id} • {detailModalNode.level}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailModalNode(null)}
+                className="p-1.5 rounded-lg bg-white/[0.06] text-[#94A3A0] hover:text-white transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
+                  <div className="text-[10px] uppercase text-[#94A3A0]">Status</div>
+                  <div className="text-sm font-bold text-emerald-400 mt-1">
+                    {detailModalNode.status}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
+                  <div className="text-[10px] uppercase text-[#94A3A0]">Qrup Rəhbəri</div>
+                  <div className="text-sm font-semibold mt-1 truncate">
+                    {detailModalNode.leader || "Şirkət"}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
+                  <div className="text-[10px] uppercase text-[#94A3A0]">Telefon</div>
+                  <div className="text-sm font-semibold mt-1">{detailModalNode.phone}</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
+                  <div className="text-[10px] uppercase text-[#94A3A0]">Dövriyyə / Bal</div>
+                  <div className="text-sm font-bold text-white mt-1">
+                    {(detailModalNode.points * 1000).toLocaleString()} ₼ ({detailModalNode.points} bal)
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-2">
+                  Birbaşa Qolları ({detailModalNode.children?.length || 0} nəfər • Ümumi komanda: {detailModalNode.teamCount})
+                </div>
+                {detailModalNode.children && detailModalNode.children.length > 0 ? (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {detailModalNode.children.map((ch) => (
+                      <div
+                        key={ch.id}
+                        onClick={() => setDetailModalNode(ch)}
+                        className="flex items-center justify-between rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] px-3 py-2 cursor-pointer transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{ch.name}</div>
+                          <div className="text-[10px] text-[#94A3A0]">
+                            {ch.level} • {ch.phone}
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-semibold text-emerald-400">
+                          {ch.teamCount} nəfər →
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] p-3 text-[#94A3A0]">
+                    Bu üzvün altında hələ qeydiyyatlı əməkdaş yoxdur.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
