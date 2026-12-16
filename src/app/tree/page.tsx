@@ -738,13 +738,16 @@ export default function TreePage() {
                     <div key={node.id} className="space-y-2">
                       <div
                         onClick={() => {
+                          setSelectedNode(node);
                           if (hasChildren) {
                             setExpanded((p) => ({ ...p, [node.id]: !p[node.id] }));
-                          } else {
-                            setDetailModalNode(node);
                           }
                         }}
-                        className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-3.5 flex flex-wrap items-center justify-between gap-2 hover:bg-white/[0.06] hover:border-emerald-500/30 transition cursor-pointer"
+                        className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-2 transition cursor-pointer ${
+                          selectedNode?.id === node.id
+                            ? "bg-emerald-500/10 border-emerald-500/45"
+                            : "bg-white/[0.035] border-white/[0.08] hover:bg-white/[0.06] hover:border-emerald-500/30"
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="h-9 w-9 shrink-0 rounded-full bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
