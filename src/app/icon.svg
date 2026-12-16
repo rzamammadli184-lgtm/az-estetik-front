@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Top-left white petal -->
+  <path d="M31 30 C29 18, 22 10, 12 10 C12 20, 19 28, 31 30 Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.8"/>
+  <!-- Top-right white petal -->
+  <path d="M33 30 C35 18, 42 10, 52 10 C52 20, 45 28, 33 30 Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.8"/>
+  <!-- Bottom-right white petal -->
+  <path d="M33 34 C45 36, 52 44, 52 54 C42 54, 35 46, 33 34 Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.8"/>
+  <!-- Bottom-left emerald green petal (slightly larger, signature AzEstetik leaf) -->
+  <path d="M31 33 C17 34, 6 44, 5 58 C19 57, 29 47, 31 33 Z" fill="#00A651"/>
+</svg>
