@@ -70,6 +70,56 @@ function toDatetimeLocal(iso: string) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const LOCAL_IMAGES_KEY = "azestetik-event-images";
+
+function getLocalEventImages(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(LOCAL_IMAGES_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalEventImage(id: number, dataUrl: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const map = getLocalEventImages();
+    map[String(id)] = dataUrl;
+    localStorage.setItem(LOCAL_IMAGES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Şəkil oxunmadı"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result || ""));
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result || ""));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function EventsPage() {
   const [events, setEvents] = useState<EventItem[]>(FALLBACK_EVENTS);
   const [realIsAdmin, setRealIsAdmin] = useState(false);
@@ -98,17 +148,24 @@ export default function EventsPage() {
     const token = getAccessToken();
     if (!token || token === "test-admin-token") return;
     setLoading(true);
+    const applyLocalImgs = (list: EventItem[]) => {
+      const imgMap = getLocalEventImages();
+      return list.map((ev) => ({
+        ...ev,
+        imageUrl: ev.imageUrl || imgMap[String(ev.id)] || null,
+      }));
+    };
     try {
       const endpoint = adminFlag ? "/api/events/all" : "/api/events";
       const list = await apiFetch<EventItem[]>(endpoint);
       if (Array.isArray(list) && list.length > 0) {
-        setEvents(list);
+        setEvents(applyLocalImgs(list));
       }
     } catch {
       try {
         const list = await apiFetch<EventItem[]>("/api/events");
         if (Array.isArray(list) && list.length > 0) {
-          setEvents(list);
+          setEvents(applyLocalImgs(list));
         }
       } catch {
         // Keep fallback if backend has no events or fails
@@ -179,17 +236,20 @@ export default function EventsPage() {
     setModalOpen(true);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setImageFile(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImagePreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setImagePreview(compressed);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") setImagePreview(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -235,13 +295,25 @@ export default function EventsPage() {
 
       let saved: EventItem;
       if (imageFile) {
-        const formData = new FormData();
-        formData.append("data", JSON.stringify(payload));
-        formData.append("file", imageFile);
-        saved = await apiFetch<EventItem>(url, {
-          method,
-          body: formData,
-        });
+        try {
+          const formData = new FormData();
+          formData.append("data", JSON.stringify(payload));
+          formData.append("file", imageFile);
+          saved = await apiFetch<EventItem>(url, {
+            method,
+            body: formData,
+          });
+        } catch {
+          // Fallback if Cloudinary is not configured on VPS: save event via JSON and persist image locally
+          saved = await apiFetch<EventItem>(url, {
+            method,
+            body: JSON.stringify(payload),
+          });
+          if (imagePreview) {
+            saveLocalEventImage(saved.id, imagePreview);
+            saved = { ...saved, imageUrl: imagePreview };
+          }
+        }
       } else {
         saved = await apiFetch<EventItem>(url, {
           method,
