@@ -371,7 +371,7 @@ export default function BranchesPage() {
         <div className="rounded-xl bg-emerald-500/[0.06] border-l-4 border-emerald-500 p-4 text-xs">
           <div className="font-semibold text-emerald-400 mb-1">Xüsusi bonus:</div>
           <p className="text-[#94A3A0] leading-relaxed">
-            • <strong className="text-white">Mənfəətdən Pay Bonusu:</strong> Klubda, 25 Ambassador olduqda, yeni dərəcə qazanmaq imkanı dayanacaq. Ümumi klub satışının 3% məbləği aylıq olaraq, Amb 5 dərəcələri arasında paylaşdırılacaq.
+            • <strong className="text-white">Mənfəətdən Pay Bonusu:</strong> 2028-ci il fevral ayının 2-dək Ambassador 5 dərəcəsinə yüksəlmiş şəxslər arasında Klubun ümumi satış dövriyyəsinin 2%-i həcmində məbləğ hər ay bərabər şəkildə bölüşdürülərək paylaşdırılacaq.
           </p>
         </div>
       </div>
