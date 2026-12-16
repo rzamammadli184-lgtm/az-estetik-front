@@ -223,9 +223,100 @@ export default function TreePage() {
     TREE_DATA.children?.[0] || null
   );
   const [detailModalNode, setDetailModalNode] = useState<TreeNode | null>(null);
+  const [editModalNode, setEditModalNode] = useState<TreeNode | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editStatus, setEditStatus] = useState("A");
+  const [editPoints, setEditPoints] = useState("0");
+  const [editLeader, setEditLeader] = useState("Şirkət");
+  const [leaderSearch, setLeaderSearch] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ root: true });
   const [expandedGraph, setExpandedGraph] = useState<Record<string, boolean>>({ root: true });
   const [treeRoot, setTreeRoot] = useState<TreeNode>(TREE_DATA);
+
+  type RowOverride = {
+    name?: string;
+    phone?: string;
+    status?: string;
+    points?: number;
+    leader?: string;
+  };
+
+  const rebuildWithOverrides = (overridesMap: Record<string, RowOverride>) => {
+    const base = clubBaza as Array<{
+      ref: string;
+      name: string;
+      points: number | string;
+      leader: string;
+      date?: string;
+      status: string;
+      phone: string;
+    }>;
+    const merged = base.map((r, idx) => {
+      const key = r.ref || String(idx + 1);
+      const ov = overridesMap[key];
+      if (!ov) return r;
+      return {
+        ...r,
+        name: ov.name ?? r.name,
+        phone: ov.phone ?? r.phone,
+        status: ov.status ?? r.status,
+        points: ov.points ?? r.points,
+        leader: ov.leader ?? r.leader,
+      };
+    });
+    setTreeRoot(buildHierarchy(merged));
+  };
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("azestetik-tree-overrides");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, RowOverride>;
+        if (parsed && Object.keys(parsed).length > 0) {
+          rebuildWithOverrides(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openEditModal = (node: TreeNode) => {
+    setEditModalNode(node);
+    setEditName(node.name);
+    setEditPhone(node.phone);
+    setEditStatus(
+      node.status === "Ambassador+" ? "A+" : node.status === "Ambassador" ? "A" : "K"
+    );
+    setEditPoints(String(node.points || 0));
+    setEditLeader(node.leader || "Şirkət");
+    setLeaderSearch("");
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalNode) return;
+    let existing: Record<string, RowOverride> = {};
+    try {
+      const raw = localStorage.getItem("azestetik-tree-overrides");
+      if (raw) existing = JSON.parse(raw);
+    } catch {}
+    const nextOverrides: Record<string, RowOverride> = {
+      ...existing,
+      [editModalNode.id]: {
+        name: editName.trim() || editModalNode.name,
+        phone: editPhone.trim() || editModalNode.phone,
+        status: editStatus,
+        points: Number(editPoints) || 0,
+        leader: editLeader.trim() || "Şirkət",
+      },
+    };
+    localStorage.setItem("azestetik-tree-overrides", JSON.stringify(nextOverrides));
+    rebuildWithOverrides(nextOverrides);
+    setEditModalNode(null);
+    setDetailModalNode(null);
+  };
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
@@ -733,13 +824,22 @@ export default function TreePage() {
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailModalNode(null)}
-                className="p-1.5 rounded-lg bg-white/[0.06] text-[#94A3A0] hover:text-white transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(detailModalNode)}
+                  className="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-3 py-1.5 text-xs transition"
+                >
+                  Redaktə / Qolunu Dəyiş
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalNode(null)}
+                  className="p-1.5 rounded-lg bg-white/[0.06] text-[#94A3A0] hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
@@ -799,6 +899,160 @@ export default function TreePage() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit / Move Branch Modal */}
+      {editModalNode && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setEditModalNode(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#0F1317] border border-white/[0.12] overflow-hidden shadow-2xl max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold">Redaktə Et / Qolunu Dəyişdir</h3>
+                <p className="text-xs text-[#94A3A0] mt-0.5">
+                  #{editModalNode.id} • {editModalNode.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditModalNode(null)}
+                className="p-1.5 rounded-lg bg-white/[0.06] text-[#94A3A0] hover:text-white transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    AD SOYAD
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    TELEFON
+                  </label>
+                  <input
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    STATUS
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full rounded-xl bg-[#0B0D10] border border-white/[0.09] px-3 py-2 text-sm text-white focus:outline-none"
+                  >
+                    <option value="A+">Ambassador+ (1-ci xətt)</option>
+                    <option value="A">Ambassador</option>
+                    <option value="K">Kompanyon</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                    BAL (1 bal = 1000 ₼)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editPoints}
+                    onChange={(e) => setEditPoints(e.target.value)}
+                    className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#94A3A0] mb-1.5">
+                  QRUP RƏHBƏRİ (QOL YERDƏYİŞMƏSİ)
+                </label>
+                <div className="text-[11px] text-emerald-400 mb-1.5">
+                  Seçilmiş rəhbər: <strong>{editLeader}</strong>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Yeni rəhbər axtar (ad soyad yazın)..."
+                  value={leaderSearch}
+                  onChange={(e) => setLeaderSearch(e.target.value)}
+                  className="w-full rounded-xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none mb-2"
+                />
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-white/[0.08] bg-white/[0.02] divide-y divide-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => setEditLeader("Şirkət")}
+                    className={`w-full text-left px-3 py-2 text-xs hover:bg-white/[0.06] transition ${
+                      editLeader === "Şirkət" ? "bg-emerald-500/15 text-emerald-400 font-semibold" : ""
+                    }`}
+                  >
+                    Şirkət (Birbaşa 1-ci xətt)
+                  </button>
+                  {(clubBaza as Array<{ ref: string; name: string; status: string }>)
+                    .filter(
+                      (u) =>
+                        u.ref !== editModalNode.id &&
+                        (!leaderSearch.trim() ||
+                          normAz(u.name).includes(normAz(leaderSearch)))
+                    )
+                    .slice(0, 40)
+                    .map((u) => (
+                      <button
+                        key={u.ref}
+                        type="button"
+                        onClick={() => setEditLeader(u.name)}
+                        className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-white/[0.06] transition ${
+                          editLeader === u.name
+                            ? "bg-emerald-500/15 text-emerald-400 font-semibold"
+                            : ""
+                        }`}
+                      >
+                        <span className="truncate">{u.name}</span>
+                        <span className="text-[10px] text-[#94A3A0] shrink-0 ml-2">
+                          {u.status === "A+" ? "Ambassador+" : u.status === "A" ? "Ambassador" : "Kompanyon"}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModalNode(null)}
+                  className="rounded-xl bg-white/[0.05] hover:bg-white/[0.09] px-4 py-2 text-xs font-medium transition"
+                >
+                  Ləğv et
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-5 py-2 text-xs transition"
+                >
+                  Yadda saxla və Köçür
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
