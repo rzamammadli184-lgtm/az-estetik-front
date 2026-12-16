@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { apiFetch } from "@/lib/api";
-import clubBaza from "@/data/club-baza.json";
+import { fetchLiveNetworkMembers, LiveMemberRow } from "@/lib/liveNetwork";
 import {
   DEFAULT_PRODUCTS,
   loadAllProducts,
@@ -47,6 +47,7 @@ const STORAGE_KEY = "azestetik-test-sales";
 
 export default function ModeratorPage() {
   const [sales, setSales] = useState<RecordedSale[]>([]);
+  const [liveMembers, setLiveMembers] = useState<LiveMemberRow[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("Hamısı");
 
@@ -156,6 +157,7 @@ export default function ModeratorPage() {
 
   useEffect(() => {
     setCatalogProducts(loadAllProducts());
+    fetchLiveNetworkMembers().then(setLiveMembers);
   }, []);
 
   const resetProductForm = () => {
@@ -322,9 +324,7 @@ export default function ModeratorPage() {
     return matchesQ && matchesStatus;
   });
 
-  const matchingUsers = (
-    clubBaza as Array<{ name: string; leader: string; phone: string }>
-  )
+  const matchingUsers = liveMembers
     .filter(
       (u) =>
         !userSearch.trim() ||
@@ -442,7 +442,7 @@ export default function ModeratorPage() {
         </div>
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5">
           <div className="text-xs text-[#94A3A0]">Son istifadəçilər</div>
-          <div className="text-2xl font-bold mt-2">{clubBaza.length}</div>
+          <div className="text-2xl font-bold mt-2">{liveMembers.length}</div>
         </div>
         <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5">
           <div className="text-xs text-[#94A3A0]">Son satışlar</div>

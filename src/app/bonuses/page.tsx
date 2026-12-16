@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
-import clubBaza from "@/data/club-baza.json";
 import { apiFetch } from "@/lib/api";
+import { fetchLiveNetworkMembers, LiveMemberRow } from "@/lib/liveNetwork";
 import {
   calculateBonus,
   RoleCode,
@@ -93,6 +93,7 @@ export default function BonusesPage() {
   }, []);
   const [monthFilter, setMonthFilter] = useState("Dekabr 2026");
   const [txs, setTxs] = useState<BonusTransaction[]>(SAMPLE_TXS);
+  const [liveMembers, setLiveMembers] = useState<LiveMemberRow[]>([]);
   const [currentUser, setCurrentUser] = useState<{
     fullName?: string;
     phoneNumber?: string;
@@ -133,6 +134,9 @@ export default function BonusesPage() {
       }
     };
     loadUser();
+    fetchLiveNetworkMembers().then((rows) => {
+      if (active) setLiveMembers(rows);
+    });
     return () => {
       active = false;
     };
@@ -142,11 +146,7 @@ export default function BonusesPage() {
     const userName = (currentUser?.fullName || "").trim();
     const userNameLower = userName.toLowerCase();
     const userPhoneDigits = (currentUser?.phoneNumber || "").replace(/\D/g, "");
-    const baza = clubBaza as Array<{
-      name: string;
-      phone?: string;
-      status: string;
-    }>;
+    const baza = liveMembers;
     const bazaMatch = baza.find(
       (u) =>
         (userNameLower && u.name.toLowerCase() === userNameLower) ||
@@ -258,7 +258,7 @@ export default function BonusesPage() {
       progressPct,
       remaining,
     };
-  }, [currentUser, txs, viewMode]);
+  }, [currentUser, txs, viewMode, liveMembers]);
 
   useEffect(() => {
     try {
@@ -275,11 +275,7 @@ export default function BonusesPage() {
         creditMonths?: number;
       }> = JSON.parse(raw);
       if (recorded.length > 0) {
-        const baza = clubBaza as Array<{
-          name: string;
-          leader: string;
-          status: string;
-        }>;
+        const baza = liveMembers;
         const getRole = (status: string): RoleCode =>
           status === "A+"
             ? "AMBASSADOR_5"

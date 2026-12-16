@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { apiFetch, getAccessToken } from "@/lib/api";
-import clubBaza from "@/data/club-baza.json";
+import { fetchLiveNetworkMembers, LiveMemberRow } from "@/lib/liveNetwork";
 import {
   Search,
   UserPlus,
@@ -204,16 +204,8 @@ function buildHierarchy(
   };
 }
 
-const TREE_DATA: TreeNode = buildHierarchy(
-  clubBaza as Array<{
-    ref: string;
-    name: string;
-    points: number | string;
-    leader: string;
-    status: string;
-    phone: string;
-  }>
-);
+const EMPTY_TREE: TreeNode = buildHierarchy([]);
+const TREE_DATA: TreeNode = EMPTY_TREE;
 
 export default function TreePage() {
   const [view, setView] = useState<"qrafik" | "siyahi">("qrafik");
@@ -232,6 +224,7 @@ export default function TreePage() {
   const [leaderSearch, setLeaderSearch] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ root: true });
   const [expandedGraph, setExpandedGraph] = useState<Record<string, boolean>>({ root: true });
+  const [liveRows, setLiveRows] = useState<LiveMemberRow[]>([]);
   const [treeRoot, setTreeRoot] = useState<TreeNode>(TREE_DATA);
 
   type RowOverride = {
@@ -242,17 +235,11 @@ export default function TreePage() {
     leader?: string;
   };
 
-  const rebuildWithOverrides = (overridesMap: Record<string, RowOverride>) => {
-    const base = clubBaza as Array<{
-      ref: string;
-      name: string;
-      points: number | string;
-      leader: string;
-      date?: string;
-      status: string;
-      phone: string;
-    }>;
-    const merged = base.map((r, idx) => {
+  const rebuildWithOverrides = (
+    baseRows: LiveMemberRow[],
+    overridesMap: Record<string, RowOverride>
+  ) => {
+    const merged = baseRows.map((r, idx) => {
       const key = r.ref || String(idx + 1);
       const ov = overridesMap[key];
       if (!ov) return r;
@@ -265,21 +252,21 @@ export default function TreePage() {
         leader: ov.leader ?? r.leader,
       };
     });
-    setTreeRoot(buildHierarchy(merged));
+    const built = buildHierarchy(merged);
+    setTreeRoot(built);
+    setSelectedNode((prev) => prev || built.children?.[0] || null);
   };
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("azestetik-tree-overrides");
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, RowOverride>;
-        if (parsed && Object.keys(parsed).length > 0) {
-          rebuildWithOverrides(parsed);
-        }
-      }
-    } catch {
-      // ignore
-    }
+    fetchLiveNetworkMembers().then((rows) => {
+      setLiveRows(rows);
+      let parsed: Record<string, RowOverride> = {};
+      try {
+        const raw = localStorage.getItem("azestetik-tree-overrides");
+        if (raw) parsed = JSON.parse(raw);
+      } catch {}
+      rebuildWithOverrides(rows, parsed);
+    });
   }, []);
 
   const openEditModal = (node: TreeNode) => {
@@ -313,7 +300,7 @@ export default function TreePage() {
       },
     };
     localStorage.setItem("azestetik-tree-overrides", JSON.stringify(nextOverrides));
-    rebuildWithOverrides(nextOverrides);
+    rebuildWithOverrides(liveRows, nextOverrides);
     setEditModalNode(null);
     setDetailModalNode(null);
   };
@@ -1012,7 +999,7 @@ export default function TreePage() {
                   >
                     Şirkət (Birbaşa 1-ci xətt)
                   </button>
-                  {(clubBaza as Array<{ ref: string; name: string; status: string }>)
+                  {liveRows
                     .filter(
                       (u) =>
                         u.ref !== editModalNode.id &&

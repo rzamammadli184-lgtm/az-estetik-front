@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { apiFetch, getAccessToken } from "@/lib/api";
-import clubBaza from "@/data/club-baza.json";
 import {
   ChevronLeft,
   ChevronRight,
@@ -78,32 +77,18 @@ const CAREER_LEVELS = [
   },
 ];
 
-const SAMPLE_LIST = (clubBaza as Array<{
+interface MemberRow {
   ref: string;
   name: string;
-  points: number | string;
   leader: string;
   date: string;
-  status: string;
+  turnover: string;
+  level: string;
   phone: string;
-}>).map((r) => {
-  const deg = r.status === "A+" ? "5" : r.status === "A" ? "1" : "";
-  return {
-    ref: r.ref || "00000",
-    name: r.name,
-    leader: r.leader || "Şirkət",
-    date: r.date || "—",
-    turnover: `${Number(String(r.points).replace(",", ".") || 0) * 1000} ₼`,
-    level:
-      r.status === "A+"
-        ? `Ambassador ${deg} (A${deg}+)`
-        : r.status === "A"
-        ? `Ambassador ${deg} (A${deg})`
-        : "Kompanyon (K)",
-    phone: r.phone || "—",
-    status: r.status === "A+" ? `A${deg}+` : r.status === "A" ? `A${deg}` : r.status || "K",
-  };
-});
+  status: string;
+}
+
+const SAMPLE_LIST: MemberRow[] = [];
 
 export default function BranchesPage() {
   const [slide, setSlide] = useState(0);
