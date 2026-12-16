@@ -72,7 +72,9 @@ function toDatetimeLocal(iso: string) {
 
 export default function EventsPage() {
   const [events, setEvents] = useState<EventItem[]>(FALLBACK_EVENTS);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [realIsAdmin, setRealIsAdmin] = useState(false);
+  const [viewAsUser, setViewAsUser] = useState(false);
+  const isAdmin = realIsAdmin && !viewAsUser;
   const [loading, setLoading] = useState(false);
 
   // Detail modal
@@ -117,10 +119,15 @@ export default function EventsPage() {
   }, []);
 
   useEffect(() => {
+    const syncView = () =>
+      setViewAsUser(localStorage.getItem("azestetik-view-as-user") === "true");
+    syncView();
+    window.addEventListener("azestetik-view-mode-changed", syncView);
+
     const token = getAccessToken();
     if (!token || token === "test-admin-token") {
-      if (token === "test-admin-token") setIsAdmin(true);
-      return;
+      if (token === "test-admin-token") setRealIsAdmin(true);
+      return () => window.removeEventListener("azestetik-view-mode-changed", syncView);
     }
 
     apiFetch<Record<string, unknown>>("/api/me/claims")
@@ -134,12 +141,14 @@ export default function EventsPage() {
         const admin =
           role === "ADMIN" ||
           perms.includes("event_manage");
-        setIsAdmin(admin);
+        setRealIsAdmin(admin);
         loadEvents(admin);
       })
       .catch(() => {
         loadEvents(false);
       });
+
+    return () => window.removeEventListener("azestetik-view-mode-changed", syncView);
   }, [loadEvents]);
 
   const openCreateModal = () => {

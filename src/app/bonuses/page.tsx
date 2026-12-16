@@ -79,6 +79,18 @@ export default function BonusesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedTx, setSelectedTx] = useState<BonusTransaction | null>(null);
   const [viewMode, setViewMode] = useState<"ADMIN" | "USER">("ADMIN");
+  const [forcedUserView, setForcedUserView] = useState(false);
+
+  useEffect(() => {
+    const syncViewMode = () => {
+      const asUser = localStorage.getItem("azestetik-view-as-user") === "true";
+      setForcedUserView(asUser);
+      if (asUser) setViewMode("USER");
+    };
+    syncViewMode();
+    window.addEventListener("azestetik-view-mode-changed", syncViewMode);
+    return () => window.removeEventListener("azestetik-view-mode-changed", syncViewMode);
+  }, []);
   const [monthFilter, setMonthFilter] = useState("Dekabr 2026");
   const [txs, setTxs] = useState<BonusTransaction[]>(SAMPLE_TXS);
   const [currentUser, setCurrentUser] = useState<{
@@ -405,6 +417,7 @@ export default function BonusesPage() {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Bonuslar</h1>
         </div>
 
+        {!forcedUserView && (
         <div className="inline-flex rounded-xl bg-white/[0.035] border border-white/[0.09] p-1 self-start">
           <button
             type="button"
@@ -429,6 +442,7 @@ export default function BonusesPage() {
             İstifadəçi
           </button>
         </div>
+        )}
       </div>
 
       {/* Top 3 Cards */}

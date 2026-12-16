@@ -47,6 +47,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   treeAccess?: boolean;
+  adminOnly?: boolean;
 }
 
 interface NavGroup {
@@ -69,7 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/branches", label: "Kompanyonlar", icon: Users },
       { href: "/companion/apply", label: "Kompanyon ol", icon: Sparkles },
       { href: "/tree", label: "Şəbəkə Qrafiki", icon: GitFork },
-      { href: "/companion-applications", label: "Kompanyon Müraciətləri", icon: ClipboardList },
+      { href: "/companion-applications", label: "Kompanyon Müraciətləri", icon: ClipboardList, adminOnly: true },
     ],
   },
   {
@@ -117,12 +118,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [lang, setLang] = useState<LangCode>("az");
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [viewAsUser, setViewAsUser] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("azestetik-theme") as "dark" | "light" | null;
     if (saved) setTheme(saved);
     const savedLang = localStorage.getItem("azestetik-lang") as LangCode | null;
     if (savedLang && NAV_TRANSLATIONS[savedLang]) setLang(savedLang);
+    setViewAsUser(localStorage.getItem("azestetik-view-as-user") === "true");
     const loadAvatar = () => setAvatar(localStorage.getItem("azestetik-avatar"));
     loadAvatar();
     window.addEventListener("azestetik-avatar-updated", loadAvatar);
@@ -220,6 +223,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/signin");
   };
 
+  const role = (me?.roleName || me?.role || "").toUpperCase();
+  const isRealAdminOrMod = role === "ADMIN" || role === "MODERATOR";
+  const isAdminOrMod = isRealAdminOrMod && !viewAsUser;
+  const normalizedPhone = (me?.phoneNumber || "").replace(/\D/g, "");
+  const canViewTree = isAdminOrMod || normalizedPhone === "994708558889";
+  const isDark = theme === "dark";
+
+  const ADMIN_ONLY_ROUTES = ["/moderator", "/roles", "/levels", "/companion-applications"];
+
+  useEffect(() => {
+    if (!loading && !isAdminOrMod && ADMIN_ONLY_ROUTES.includes(pathname)) {
+      router.replace("/dashboard");
+    }
+  }, [loading, isAdminOrMod, pathname, router]);
+
+  const toggleViewAsUser = () => {
+    const next = !viewAsUser;
+    setViewAsUser(next);
+    localStorage.setItem("azestetik-view-as-user", next ? "true" : "false");
+    window.dispatchEvent(new Event("azestetik-view-mode-changed"));
+    if (next && ADMIN_ONLY_ROUTES.includes(pathname)) {
+      router.replace("/dashboard");
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#07110F] text-[#94A3A0]">
@@ -227,12 +255,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  const role = (me?.roleName || me?.role || "").toUpperCase();
-  const isAdminOrMod = role === "ADMIN" || role === "MODERATOR";
-  const normalizedPhone = (me?.phoneNumber || "").replace(/\D/g, "");
-  const canViewTree = isAdminOrMod || normalizedPhone === "994708558889";
-  const isDark = theme === "dark";
 
   const currentLabel = t(pathname) !== pathname ? t(pathname) : t("/dashboard");
 
@@ -308,7 +330,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
               <div className="space-y-0.5">
-                {group.items.map((item) => {
+                {group.items
+                  .filter((item) => !item.adminOnly || isAdminOrMod)
+                  .map((item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
                   const label = t(item.href);
@@ -386,6 +410,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
+            {isRealAdminOrMod && (
+              <button
+                type="button"
+                onClick={toggleViewAsUser}
+                title={
+                  viewAsUser
+                    ? "Admin rejiminə qayıt"
+                    : "Normal istifadəçi kimi bax"
+                }
+                className={`inline-flex items-center gap-1.5 h-9 rounded-xl border px-3 text-xs font-semibold transition ${
+                  viewAsUser
+                    ? "bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25"
+                    : isDark
+                    ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400 hover:bg-emerald-500/20"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {viewAsUser ? "Admin rejiminə qayıt" : "İstifadəçi görünüşü"}
+                </span>
+              </button>
+            )}
+
             <select
               value={lang}
               onChange={(e) => changeLang(e.target.value as LangCode)}
@@ -448,14 +496,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {me?.fullName || me?.phoneNumber || "İstifadəçi"}
                 </div>
                 {role && (
-                  <div className="text-[10px] font-semibold text-emerald-500">
-                    {role}
+                  <div
+                    className={`text-[10px] font-semibold ${
+                      viewAsUser ? "text-amber-400" : "text-emerald-500"
+                    }`}
+                  >
+                    {viewAsUser ? "İSTİFADƏÇİ (ÖNİZLƏMƏ)" : role}
                   </div>
                 )}
               </div>
             </div>
           </div>
         </header>
+
+        {isRealAdminOrMod && viewAsUser && (
+          <div className="bg-amber-500/10 border-b border-amber-500/25 px-4 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs text-amber-300">
+            <span>
+              <strong>İstifadəçi görünüşündəsiniz:</strong> İdarəetmə bölmələri və admin icazələri normal istifadəçi kimi məhdudlaşdırılıb.
+            </span>
+            <button
+              type="button"
+              onClick={toggleViewAsUser}
+              className="shrink-0 rounded-lg bg-amber-500 text-slate-950 font-semibold px-3 py-1 hover:bg-amber-400 transition"
+            >
+              Adminə qayıt
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto">
           {children}
