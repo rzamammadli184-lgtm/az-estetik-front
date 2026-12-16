@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import { apiFetch } from "@/lib/api";
 import clubBaza from "@/data/club-baza.json";
 import {
   DEFAULT_PRODUCTS,
@@ -72,8 +73,74 @@ export default function ModeratorPage() {
   };
 
   // Excel import
+  interface ImportReport {
+    totalRows: number;
+    created: number;
+    updated: number;
+    skipped: number;
+    linked: number;
+    emptyPhones: string[];
+    invalidPhones: string[];
+    duplicatePhones: string[];
+    unmatchedLeaders: string[];
+    removedOrphans: string[];
+    notes: string[];
+  }
   const [file, setFile] = useState<File | null>(null);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
+
+  const handleExcelImport = async () => {
+    if (!file) return;
+    setImportError(null);
+    setImportReport(null);
+    setImporting(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const report = await apiFetch<ImportReport>("/api/admin/import/club-baza/upload", {
+        method: "POST",
+        body: formData,
+      });
+      setImportReport(report);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Excel faylı import edilmədi");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const downloadImportReport = () => {
+    if (!importReport) return;
+    const lines = [
+      "=== AZESTETIK CLUB BAZA IMPORT HESABATI ===",
+      `Ümumi sətir: ${importReport.totalRows}`,
+      `Yaradıldı: ${importReport.created} | Yeniləndi: ${importReport.updated} | Bağlandı: ${importReport.linked} | Keçildi: ${importReport.skipped}`,
+      "",
+      `--- Tapılmayan Qrup Rəhbərləri (${importReport.unmatchedLeaders?.length || 0}) ---`,
+      ...(importReport.unmatchedLeaders || []),
+      "",
+      `--- Təkrarlanan Nömrələr (${importReport.duplicatePhones?.length || 0}) ---`,
+      ...(importReport.duplicatePhones || []),
+      "",
+      `--- Yanlış Nömrələr (${importReport.invalidPhones?.length || 0}) ---`,
+      ...(importReport.invalidPhones || []),
+      "",
+      `--- Boş Nömrələr (${importReport.emptyPhones?.length || 0}) ---`,
+      ...(importReport.emptyPhones || []),
+      "",
+      `--- Qeydlər (${importReport.notes?.length || 0}) ---`,
+      ...(importReport.notes || []),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `club-baza-import-hesabat-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Add / Edit product
   const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
@@ -720,27 +787,153 @@ export default function ModeratorPage() {
         </div>
       </div>
 
-      {/* Club Baza Import */}
-      <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5">
-        <h2 className="text-sm font-semibold mb-3">Club Baza Excel İmport</h2>
+      {/* Club Baza Excel Import (Live + Full Diagnostics) */}
+      <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">Club Baza Excel İmport</h2>
+            <p className="text-[11px] text-[#94A3A0] mt-0.5">
+              AMB vərəqli .xlsx / .xls faylını yükləyin — bütün xətalar, təkrarlanan nömrələr və tapılmayan rəhbərlər avtomatik göstəriləcək
+            </p>
+          </div>
+          {importReport && (
+            <button
+              type="button"
+              onClick={downloadImportReport}
+              className="rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] px-3 py-1.5 text-xs font-semibold transition"
+            >
+              Xəta Hesabatını Yüklə (.txt)
+            </button>
+          )}
+        </div>
+
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <input
             type="file"
             accept=".xlsx,.xls"
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] || null);
+              setImportError(null);
+            }}
             className="text-xs text-[#94A3A0] file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-500/15 file:text-emerald-400"
           />
           <button
             type="button"
-            disabled={!file}
-            onClick={() => setImportMsg("Test rejimində Excel faylı yoxlanıldı.")}
-            className="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] border border-white/[0.09] px-4 py-2 text-xs font-semibold disabled:opacity-40"
+            disabled={!file || importing}
+            onClick={handleExcelImport}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-5 py-2 text-xs font-semibold disabled:opacity-40 transition"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>Faylı import et</span>
+            <span>{importing ? "İmport edilir..." : "Faylı Canlı Bazaya İmport Et"}</span>
           </button>
-          {importMsg && <span className="text-xs text-emerald-400">{importMsg}</span>}
         </div>
+
+        {importError && (
+          <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 text-xs text-red-400">
+            ✕ {importError}
+          </div>
+        )}
+
+        {importReport && (
+          <div className="space-y-4 pt-2 border-t border-white/[0.08]">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+              <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
+                <div className="text-[10px] uppercase text-[#94A3A0]">Ümumi Sətir</div>
+                <div className="text-lg font-bold mt-0.5">{importReport.totalRows}</div>
+              </div>
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3">
+                <div className="text-[10px] uppercase text-emerald-400">Yaradıldı</div>
+                <div className="text-lg font-bold text-emerald-400 mt-0.5">{importReport.created}</div>
+              </div>
+              <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-3">
+                <div className="text-[10px] uppercase text-blue-400">Yeniləndi</div>
+                <div className="text-lg font-bold text-blue-400 mt-0.5">{importReport.updated}</div>
+              </div>
+              <div className="rounded-xl bg-teal-500/10 border border-teal-500/20 p-3">
+                <div className="text-[10px] uppercase text-teal-400">Bağlandı</div>
+                <div className="text-lg font-bold text-teal-400 mt-0.5">{importReport.linked}</div>
+              </div>
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3">
+                <div className="text-[10px] uppercase text-amber-400">Keçildi</div>
+                <div className="text-lg font-bold text-amber-400 mt-0.5">{importReport.skipped}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {[
+                {
+                  title: "Tapılmayan Qrup Rəhbərləri",
+                  items: importReport.unmatchedLeaders || [],
+                  color: "amber",
+                },
+                {
+                  title: "Təkrarlanan Nömrələr",
+                  items: importReport.duplicatePhones || [],
+                  color: "red",
+                },
+                {
+                  title: "Yanlış Telefon Nömrələri",
+                  items: importReport.invalidPhones || [],
+                  color: "red",
+                },
+                {
+                  title: "Telefonu Boş Olan Sətirlər",
+                  items: importReport.emptyPhones || [],
+                  color: "amber",
+                },
+                {
+                  title: "Əlavə Qeydlər",
+                  items: importReport.notes || [],
+                  color: "blue",
+                },
+              ]
+                .filter((sec) => sec.items.length > 0)
+                .map((sec) => (
+                  <div
+                    key={sec.title}
+                    className={`rounded-xl border p-3.5 ${
+                      sec.color === "red"
+                        ? "bg-red-500/[0.06] border-red-500/25"
+                        : sec.color === "amber"
+                        ? "bg-amber-500/[0.06] border-amber-500/25"
+                        : "bg-blue-500/[0.06] border-blue-500/25"
+                    }`}
+                  >
+                    <div
+                      className={`font-semibold mb-2 flex items-center justify-between ${
+                        sec.color === "red"
+                          ? "text-red-400"
+                          : sec.color === "amber"
+                          ? "text-amber-400"
+                          : "text-blue-400"
+                      }`}
+                    >
+                      <span>{sec.title}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-black/25 text-[11px]">
+                        {sec.items.length}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 max-h-40 overflow-y-auto pr-1 text-[11px] text-white/85">
+                      {sec.items.map((msg, idx) => (
+                        <li key={idx} className="leading-snug">
+                          • {msg}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+            </div>
+
+            {(importReport.unmatchedLeaders?.length || 0) === 0 &&
+              (importReport.duplicatePhones?.length || 0) === 0 &&
+              (importReport.invalidPhones?.length || 0) === 0 &&
+              (importReport.emptyPhones?.length || 0) === 0 && (
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-xs text-emerald-400 font-medium">
+                  ✓ Faylda heç bir problem aşkar edilmədi — bütün sətirlər təmiz import olundu!
+                </div>
+              )}
+          </div>
+        )}
       </div>
     </AppShell>
   );
