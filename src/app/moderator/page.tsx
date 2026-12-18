@@ -73,6 +73,147 @@ export default function ModeratorPage() {
     return Math.round(base * (1 + interest / 100));
   };
 
+  // LogiX POS API sync
+  interface LogixProduct {
+    Id: number;
+    serial?: string;
+    Code?: string;
+    Name: string;
+    Sellprice: number;
+    ClassId?: number;
+    ClassName?: string;
+    PropertyId?: number;
+    PropertyName?: string;
+    Stock: number;
+  }
+  const [logixLoading, setLogixLoading] = useState(false);
+  const [logixError, setLogixError] = useState<string | null>(null);
+  const [logixProducts, setLogixProducts] = useState<LogixProduct[]>([]);
+  const [logixPage, setLogixPage] = useState(1);
+  const [logixTotalPages, setLogixTotalPages] = useState(1);
+  const [logixTotal, setLogixTotal] = useState<number | null>(null);
+  const [logixSearch, setLogixSearch] = useState("");
+  const [logixClassFilter, setLogixClassFilter] = useState("Hamısı");
+  const [logixClasses, setLogixClasses] = useState<Array<{ Id: number; Name: string }>>([]);
+  const [logixSyncMsg, setLogixSyncMsg] = useState<string | null>(null);
+  const [balanceCheckingId, setBalanceCheckingId] = useState<number | null>(null);
+
+  const handleFetchLogix = async (targetPage = 1) => {
+    setLogixLoading(true);
+    setLogixError(null);
+    setLogixSyncMsg(null);
+    try {
+      const [prodRes, classRes] = await Promise.all([
+        fetch("/api/logix", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            Method: "GET_PRODUCTS",
+            Date: "",
+            Page: targetPage,
+            Limit: 100,
+          }),
+        }),
+        logixClasses.length === 0
+          ? fetch("/api/logix", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                Method: "GET_PRODUCT_COMPONENT",
+                SubMethod: "CLASS",
+                Date: "",
+              }),
+            })
+          : Promise.resolve(null),
+      ]);
+
+      const json = await prodRes.json();
+      if (!prodRes.ok) {
+        throw new Error(json?.error || `LogiX xətası (${prodRes.status})`);
+      }
+
+      const list: LogixProduct[] = Array.isArray(json?.data) ? json.data : [];
+      setLogixProducts(list);
+      setLogixPage(Number(json?.Page ?? targetPage));
+      setLogixTotalPages(Number(json?.TotalPages ?? 1));
+      setLogixTotal(Number(json?.TotalCount ?? list.length));
+
+      if (classRes && classRes.ok) {
+        const classJson = await classRes.json();
+        if (Array.isArray(classJson?.data)) {
+          setLogixClasses(classJson.data);
+        }
+      }
+    } catch (err) {
+      setLogixError(err instanceof Error ? err.message : "LogiX bağlantısı alınmadı");
+    } finally {
+      setLogixLoading(false);
+    }
+  };
+
+  const handleCheckLogixBalance = async (productId: number) => {
+    setBalanceCheckingId(productId);
+    try {
+      const res = await fetch("/api/logix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ Method: "GET_PRODUCT_BALANCE", Products: String(productId) }),
+      });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json?.data) && json.data[0]) {
+        const freshStock = Number(json.data[0].Stock ?? 0);
+        setLogixProducts((prev) =>
+          prev.map((lp) => (lp.Id === productId ? { ...lp, Stock: freshStock } : lp))
+        );
+      }
+    } catch {
+      // ignore
+    } finally {
+      setBalanceCheckingId(null);
+    }
+  };
+
+  const handleImportLogixToCatalog = () => {
+    if (logixProducts.length === 0) return;
+    const mapped: ProductItem[] = logixProducts.map((lp) => {
+      const code = lp.serial || lp.Code || String(lp.Id);
+      return {
+        id: 100000 + lp.Id,
+        name: lp.Name,
+        category: lp.ClassName || "LogiX Anbar",
+        price: Number(lp.Sellprice || 0),
+        images: ["https://azestetik.az/uploads/products/f05689da1966-sm.webp"],
+        detailUrl: "https://azestetik.az/mehsullar",
+        shortDesc: `Kod: ${code} • Anbar qalığı: ${lp.Stock ?? 0}`,
+        details: `${lp.Name} (${lp.ClassName || "Ümumi"}) — LogiX POS bazasından canlı sinxronizasiya. Xüsusiyyət: ${lp.PropertyName || "—"}.`,
+        specs: [
+          `Seriya / Kod: ${code}`,
+          `Anbar qalığı: ${lp.Stock ?? 0}`,
+          `Kateqoriya: ${lp.ClassName || "—"}`,
+          `Xüsusiyyət: ${lp.PropertyName || "—"}`,
+        ],
+      };
+    });
+    const existingIds = new Set(mapped.map((m) => m.id));
+    const merged = [...mapped, ...catalogProducts.filter((c) => !existingIds.has(c.id))];
+    setCatalogProducts(merged);
+    saveAllProducts(merged);
+    setLogixSyncMsg(`✓ ${mapped.length} LogiX məhsulu kataloqa əlavə edildi (/products)`);
+  };
+
+  const filteredLogixProducts = logixProducts.filter((lp) => {
+    const code = (lp.serial || lp.Code || "").toLowerCase();
+    const q = logixSearch.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      lp.Name.toLowerCase().includes(q) ||
+      code.includes(q) ||
+      (lp.ClassName || "").toLowerCase().includes(q);
+    const matchClass =
+      logixClassFilter === "Hamısı" || (lp.ClassName || "") === logixClassFilter;
+    return matchQ && matchClass;
+  });
+
   // Excel import
   interface ImportReport {
     totalRows: number;
@@ -524,7 +665,12 @@ export default function ModeratorPage() {
             <select
               value={selectedProduct}
               onChange={(e) => {
-                const p = PRODUCTS.find((x) => x.name === e.target.value);
+                const allSaleProducts = [
+                  ...PRODUCTS,
+                  ...catalogProducts.map((cp) => ({ name: cp.name, price: cp.price })),
+                  ...logixProducts.map((lp) => ({ name: lp.Name, price: Number(lp.Sellprice || 0) })),
+                ];
+                const p = allSaleProducts.find((x) => x.name === e.target.value);
                 setSelectedProduct(e.target.value);
                 if (p) {
                   setBaseAmount(String(p.price));
@@ -541,11 +687,31 @@ export default function ModeratorPage() {
               }}
               className="w-full rounded-xl bg-[#07110F] border border-white/[0.09] px-3.5 py-2 text-sm text-white focus:outline-none"
             >
-              {PRODUCTS.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name} ({p.price.toLocaleString()} ₼)
-                </option>
-              ))}
+              <optgroup label="Əsas Cihazlar">
+                {PRODUCTS.map((p) => (
+                  <option key={`base-${p.name}`} value={p.name}>
+                    {p.name} ({p.price.toLocaleString()} ₼)
+                  </option>
+                ))}
+              </optgroup>
+              {catalogProducts.length > 0 && (
+                <optgroup label="Kataloq Məhsulları">
+                  {catalogProducts.map((cp) => (
+                    <option key={`cat-${cp.id}`} value={cp.name}>
+                      {cp.name} ({cp.price.toLocaleString()} ₼)
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {logixProducts.length > 0 && (
+                <optgroup label="LogiX Canlı Anbar">
+                  {logixProducts.map((lp) => (
+                    <option key={`lgx-${lp.Id}`} value={lp.Name}>
+                      {lp.Name} ({Number(lp.Sellprice || 0).toLocaleString()} ₼ • Qalıq: {lp.Stock})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
@@ -785,6 +951,143 @@ export default function ModeratorPage() {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* LogiX POS API Live Sync */}
+      <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 mb-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">LogiX POS API — Canlı Məhsul və Anbar Sinxronizasiyası</h2>
+            <p className="text-[11px] text-[#94A3A0] mt-0.5">
+              LogiX SQL Server bazasından məhsulları, qiymətləri və anbar qalıqlarını birbaşa çəkin
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={logixLoading}
+              onClick={() => handleFetchLogix(logixPage)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 text-xs font-semibold disabled:opacity-50 transition"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${logixLoading ? "animate-spin" : ""}`} />
+              <span>{logixLoading ? "Yüklənir..." : "LogiX-dən Məhsulları Çək"}</span>
+            </button>
+            {logixProducts.length > 0 && (
+              <button
+                type="button"
+                onClick={handleImportLogixToCatalog}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] px-4 py-2 text-xs font-semibold transition"
+              >
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Kataloqa Köçür ({filteredLogixProducts.length})</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {logixError && (
+          <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 text-xs text-red-400">
+            ✕ {logixError}
+          </div>
+        )}
+        {logixSyncMsg && (
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-xs text-emerald-400">
+            {logixSyncMsg}
+          </div>
+        )}
+
+        {logixProducts.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                placeholder="Səhifədə axtar (ad, seriya/kod)..."
+                value={logixSearch}
+                onChange={(e) => setLogixSearch(e.target.value)}
+                className="flex-1 rounded-xl bg-white/[0.04] border border-white/[0.09] px-3.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <select
+                value={logixClassFilter}
+                onChange={(e) => setLogixClassFilter(e.target.value)}
+                className="rounded-xl bg-[#07110F] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none"
+              >
+                <option value="Hamısı">Bütün Kateqoriyalar</option>
+                {logixClasses.map((c) => (
+                  <option key={c.Id} value={c.Name}>
+                    {c.Name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="overflow-x-auto max-h-72 overflow-y-auto rounded-xl border border-white/[0.08]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-white/[0.03] text-[10px] uppercase text-[#94A3A0] border-b border-white/[0.08] sticky top-0">
+                  <tr>
+                    <th className="px-3 py-2">Seriya / Kod</th>
+                    <th className="px-3 py-2">Məhsul Adı</th>
+                    <th className="px-3 py-2">Kateqoriya</th>
+                    <th className="px-3 py-2">Qiymət</th>
+                    <th className="px-3 py-2">Anbar Qalığı</th>
+                    <th className="px-3 py-2 text-right">Anlıq Qalıq</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {filteredLogixProducts.map((lp) => (
+                    <tr key={lp.Id} className="hover:bg-white/[0.03]">
+                      <td className="px-3 py-2 text-emerald-400 font-mono">
+                        {lp.serial || lp.Code || lp.Id}
+                      </td>
+                      <td className="px-3 py-2 font-medium">{lp.Name}</td>
+                      <td className="px-3 py-2 text-[#94A3A0]">{lp.ClassName || "—"}</td>
+                      <td className="px-3 py-2 font-semibold">
+                        {Number(lp.Sellprice || 0).toLocaleString()} ₼
+                      </td>
+                      <td className="px-3 py-2 font-semibold text-blue-400">
+                        {Number(lp.Stock ?? 0)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <button
+                          type="button"
+                          disabled={balanceCheckingId === lp.Id}
+                          onClick={() => handleCheckLogixBalance(lp.Id)}
+                          className="rounded-lg bg-white/[0.06] hover:bg-emerald-500 hover:text-slate-950 px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-40"
+                        >
+                          {balanceCheckingId === lp.Id ? "..." : "Yoxla"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3A0]">
+              <span>
+                LogiX cəmi: <strong className="text-white">{logixTotal ?? logixProducts.length}</strong> məhsul •
+                Səhifə <strong className="text-white">{logixPage}</strong> / {logixTotalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={logixPage <= 1 || logixLoading}
+                  onClick={() => handleFetchLogix(logixPage - 1)}
+                  className="rounded-lg bg-white/[0.05] border border-white/[0.1] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                >
+                  ← Əvvəlki səhifə
+                </button>
+                <button
+                  type="button"
+                  disabled={logixPage >= logixTotalPages || logixLoading}
+                  onClick={() => handleFetchLogix(logixPage + 1)}
+                  className="rounded-lg bg-white/[0.05] border border-white/[0.1] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                >
+                  Növbəti səhifə →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Club Baza Excel Import (Live + Full Diagnostics) */}
