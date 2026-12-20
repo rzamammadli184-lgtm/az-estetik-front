@@ -362,7 +362,202 @@ export default function BonusesPage() {
         setTxs([...mapped, ...SAMPLE_TXS]);
       }
     } catch {}
-  }, []);
+  }, [liveMembers]);
+
+  // Auto-sync LogiX sales that match registered members in our Ambassador/network system
+  useEffect(() => {
+    if (liveMembers.length === 0) return;
+    let active = true;
+
+    const normAz = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/ə/g, "e")
+        .replace(/ı/g, "i")
+        .replace(/İ/g, "i")
+        .replace(/ö/g, "o")
+        .replace(/ü/g, "u")
+        .replace(/ğ/g, "g")
+        .replace(/ş/g, "s")
+        .replace(/ç/g, "c")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const last9 = (p?: string) => (p || "").replace(/\D/g, "").slice(-9);
+
+    const syncLogixMatchedSales = async () => {
+      try {
+        const today = new Date().toISOString().slice(0, 10);
+        const [salesRes, contraRes] = await Promise.all([
+          fetch("/api/logix", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              Method: "GET_SALE_REPORT",
+              Date1: "2026-11-01",
+              Date2: today,
+              Page: 1,
+              Limit: 200,
+            }),
+          }),
+          fetch("/api/logix", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ Method: "GET_CONTRA", Date: "" }),
+          }),
+        ]);
+
+        if (!salesRes.ok || !contraRes.ok || !active) return;
+        const salesJson = await salesRes.json();
+        const contraJson = await contraRes.json();
+
+        const salesList: Array<{
+          Id: number;
+          Date: string;
+          Document_No: string;
+          Kind: number;
+          Customer: number;
+          Depo_Name?: string;
+          products?: Array<{ Summary: number }>;
+        }> = Array.isArray(salesJson?.data) ? salesJson.data : [];
+
+        const contraMap = new Map<
+          number,
+          { Name?: string; Surname?: string; Phone?: string }
+        >();
+        if (Array.isArray(contraJson?.data)) {
+          for (const c of contraJson.data) {
+            contraMap.set(Number(c.Id), c);
+          }
+        }
+
+        const getRole = (status: string): RoleCode =>
+          status === "A+"
+            ? "AMBASSADOR_5"
+            : status === "A"
+            ? "AMBASSADOR_1"
+            : "COMPANION";
+
+        const BONUS_LABELS: Record<string, string> = {
+          CASHBACK: "Keşbek bonusu",
+          THANKS: "Təşəkkür bonusu",
+          SELLER_ROLE: "Keşbek bonusu",
+          UPLINE_DIFFERENTIAL: "Komanda bonusu",
+          NEW_TEAM: "Yeni komanda bonusu",
+          M1_RESIDUAL: "M1 qalıq bonusu",
+        };
+
+        const matchedTxs: BonusTransaction[] = [];
+
+        for (const s of salesList) {
+          if (s.Kind !== 1) continue; // Ignore returns
+          const contra = contraMap.get(Number(s.Customer));
+          if (!contra) continue;
+
+          const contraPhone9 = last9(contra.Phone);
+          const contraFull = normAz(
+            `${contra.Name || ""} ${contra.Surname || ""}`
+          );
+          const contraRev = normAz(
+            `${contra.Surname || ""} ${contra.Name || ""}`
+          );
+
+          // Strict match: only include if customer exists in our Ambassador/network system
+          const member = liveMembers.find((m) => {
+            const mPhone9 = last9(m.phone);
+            if (contraPhone9.length === 9 && mPhone9 === contraPhone9) return true;
+            const mNorm = normAz(m.name);
+            return (
+              contraFull.length >= 4 &&
+              (mNorm.includes(contraFull) || mNorm.includes(contraRev))
+            );
+          });
+
+          if (!member) continue; // Not in our system -> ignore
+
+          const saleAmount = (s.products || []).reduce(
+            (acc, p) => acc + Number(p.Summary || 0),
+            0
+          );
+          if (saleAmount <= 0) continue;
+
+          const sellerRole = getRole(member.status);
+          const uplines: SponsorNode[] = [];
+          let currLeader = (member.leader || "").trim();
+          const visited = new Set<string>([member.name.toLowerCase()]);
+          while (currLeader && currLeader.toLowerCase() !== "şirkət") {
+            const leaderRow = liveMembers.find(
+              (u) =>
+                u.name.toLowerCase() === currLeader.toLowerCase() ||
+                u.name.toLowerCase().startsWith(currLeader.toLowerCase())
+            );
+            if (!leaderRow || visited.has(leaderRow.name.toLowerCase())) break;
+            visited.add(leaderRow.name.toLowerCase());
+            uplines.push({
+              name: leaderRow.name,
+              roleCode: getRole(leaderRow.status),
+            });
+            currLeader = (leaderRow.leader || "").trim();
+          }
+
+          const res = calculateBonus({
+            saleAmount,
+            sellerName: member.name,
+            sellerRole,
+            saleType:
+              sellerRole === "COMPANION"
+                ? "COMPANION_SALE"
+                : "AMBASSADOR_DIRECT",
+            uplinesNearestFirst: uplines,
+          });
+
+          const nonResidual = res.entries.filter(
+            (e) => e.bonusType !== "M1_RESIDUAL"
+          );
+          const distAmt = nonResidual.reduce((acc, e) => acc + e.amount, 0);
+
+          const allChainSplits: BonusSplit[] = res.chainSplits.map((e) => ({
+            recipient: e.beneficiary,
+            role:
+              e.rate > 0
+                ? `${BONUS_LABELS[e.bonusType] || e.bonusType} (${e.roleLabel})`
+                : `${e.roleLabel} (Keçildi — 0 ₼)`,
+            percent: e.rate,
+            amount: e.amount,
+          }));
+
+          matchedTxs.push({
+            id: `LGX-${s.Document_No || s.Id}`,
+            date: s.Date ? s.Date.slice(0, 10) : today,
+            buyer: member.name,
+            saleAmount,
+            totalPoolPercent: 10,
+            totalPoolAmount: res.poolAmount,
+            distributedAmount: distAmt,
+            payoutStatus: "Ödənildi",
+            paymentMethod: "Nağd",
+            splits: allChainSplits,
+            skipped: res.skipped,
+          });
+        }
+
+        if (active && matchedTxs.length > 0) {
+          setTxs((prev) => {
+            const existingIds = new Set(prev.map((x) => x.id));
+            const fresh = matchedTxs.filter((m) => !existingIds.has(m.id));
+            return fresh.length > 0 ? [...fresh, ...prev] : prev;
+          });
+        }
+      } catch {
+        // ignore LogiX sync failure
+      }
+    };
+
+    syncLogixMatchedSales();
+    return () => {
+      active = false;
+    };
+  }, [liveMembers]);
 
   const markPaid = (id: string) => {
     setTxs((prev) =>
