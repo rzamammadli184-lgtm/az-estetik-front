@@ -214,6 +214,100 @@ export default function ModeratorPage() {
     return matchQ && matchClass;
   });
 
+  // LogiX Sales Report & Contra
+  interface LogixSaleProduct {
+    ID: number;
+    Quantity: number;
+    Price: number;
+    Discount_Percent: number;
+    Summary: number;
+  }
+  interface LogixSaleItem {
+    Id: number;
+    Date: string;
+    Document_No: string;
+    Kind: number;
+    Customer: number;
+    Depo: number;
+    Depo_Name: string;
+    Discount_Percent: number;
+    Discount_Amount: number;
+    products: LogixSaleProduct[];
+  }
+  interface LogixContraItem {
+    Id: number;
+    Name: string;
+    Surname?: string;
+    MiddleName?: string;
+    Phone?: string;
+    ActivityType?: string;
+    CustomerDegree?: string;
+    CustomerType?: string;
+  }
+
+  const [saleDate1, setSaleDate1] = useState("2026-12-01");
+  const [saleDate2, setSaleDate2] = useState("2026-12-20");
+  const [logixSales, setLogixSales] = useState<LogixSaleItem[]>([]);
+  const [logixSalesPage, setLogixSalesPage] = useState(1);
+  const [logixSalesTotalPages, setLogixSalesTotalPages] = useState(1);
+  const [logixSalesTotal, setLogixSalesTotal] = useState<number | null>(null);
+  const [logixSalesLoading, setLogixSalesLoading] = useState(false);
+  const [logixSalesError, setLogixSalesError] = useState<string | null>(null);
+
+  const [logixContras, setLogixContras] = useState<LogixContraItem[]>([]);
+  const [contraLoading, setContraLoading] = useState(false);
+  const [contraSearch, setContraSearch] = useState("");
+
+  const handleFetchLogixSales = async (targetPage = 1) => {
+    setLogixSalesLoading(true);
+    setLogixSalesError(null);
+    try {
+      const res = await fetch("/api/logix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          Method: "GET_SALE_REPORT",
+          Date1: saleDate1,
+          Date2: saleDate2,
+          Page: targetPage,
+          Limit: 50,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || `LogiX satış xətası (${res.status})`);
+      }
+      const list: LogixSaleItem[] = Array.isArray(json?.data) ? json.data : [];
+      setLogixSales(list);
+      setLogixSalesPage(Number(json?.Page ?? targetPage));
+      setLogixSalesTotalPages(Number(json?.TotalPages ?? 1));
+      setLogixSalesTotal(Number(json?.TotalCount ?? list.length));
+    } catch (err) {
+      setLogixSalesError(err instanceof Error ? err.message : "LogiX satışları alınmadı");
+    } finally {
+      setLogixSalesLoading(false);
+    }
+  };
+
+  const handleFetchLogixContras = async () => {
+    setContraLoading(true);
+    try {
+      const res = await fetch("/api/logix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ Method: "GET_CONTRA", Date: "" }),
+      });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json?.data)) {
+        setLogixContras(json.data);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setContraLoading(false);
+    }
+  };
+
   // Excel import
   interface ImportReport {
     totalRows: number;
@@ -299,6 +393,7 @@ export default function ModeratorPage() {
   useEffect(() => {
     setCatalogProducts(loadAllProducts());
     fetchLiveNetworkMembers().then(setLiveMembers);
+    setSaleDate2(new Date().toISOString().slice(0, 10));
   }, []);
 
   const resetProductForm = () => {
@@ -1085,6 +1180,188 @@ export default function ModeratorPage() {
                   Növbəti səhifə →
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* LogiX Sales Report (GET_SALE_REPORT) & Counterparties (GET_CONTRA) */}
+      <div className="rounded-2xl bg-white/[0.035] border border-white/[0.09] p-5 mb-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">LogiX POS — Canlı Satışlar və Qaytarılmalar (`GET_SALE_REPORT`)</h2>
+            <p className="text-[11px] text-[#94A3A0] mt-0.5">
+              Tarix aralığı seçib LogiX-də vurulan satışları (Kind=1) və geri qaytarılmaları (Kind=-1) canlı izləyin
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={saleDate1}
+              onChange={(e) => setSaleDate1(e.target.value)}
+              className="rounded-xl bg-[#07110F] border border-white/[0.09] px-3 py-1.5 text-xs text-white"
+            />
+            <input
+              type="date"
+              value={saleDate2}
+              onChange={(e) => setSaleDate2(e.target.value)}
+              className="rounded-xl bg-[#07110F] border border-white/[0.09] px-3 py-1.5 text-xs text-white"
+            />
+            <button
+              type="button"
+              disabled={logixSalesLoading}
+              onClick={() => handleFetchLogixSales(1)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 text-xs font-semibold disabled:opacity-50 transition"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${logixSalesLoading ? "animate-spin" : ""}`} />
+              <span>{logixSalesLoading ? "Yüklənir..." : "Satışları Çək"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={contraLoading}
+              onClick={handleFetchLogixContras}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] px-3.5 py-2 text-xs font-semibold transition"
+            >
+              <span>{contraLoading ? "Yüklənir..." : "Müştərilər (GET_CONTRA)"}</span>
+            </button>
+          </div>
+        </div>
+
+        {logixSalesError && (
+          <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 text-xs text-red-400">
+            ✕ {logixSalesError}
+          </div>
+        )}
+
+        {logixSales.length > 0 && (
+          <div className="space-y-3">
+            <div className="overflow-x-auto max-h-72 overflow-y-auto rounded-xl border border-white/[0.08]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-white/[0.03] text-[10px] uppercase text-[#94A3A0] border-b border-white/[0.08] sticky top-0">
+                  <tr>
+                    <th className="px-3 py-2">Sənəd №</th>
+                    <th className="px-3 py-2">Tarix</th>
+                    <th className="px-3 py-2">Növ</th>
+                    <th className="px-3 py-2">Anbar / Filial</th>
+                    <th className="px-3 py-2">Müştəri ID</th>
+                    <th className="px-3 py-2">Məhsul Sayı</th>
+                    <th className="px-3 py-2 text-right">Yekun Məbləğ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {logixSales.map((s) => {
+                    const totalSum = (s.products || []).reduce(
+                      (acc, p) => acc + Number(p.Summary || 0),
+                      0
+                    );
+                    const isReturn = s.Kind === -1;
+                    return (
+                      <tr key={s.Id} className="hover:bg-white/[0.03]">
+                        <td className="px-3 py-2 font-mono text-emerald-400">
+                          {s.Document_No || s.Id}
+                        </td>
+                        <td className="px-3 py-2 text-[#94A3A0]">
+                          {s.Date ? s.Date.slice(0, 10) : "—"}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              isReturn
+                                ? "bg-red-500/15 text-red-400"
+                                : "bg-emerald-500/15 text-emerald-400"
+                            }`}
+                          >
+                            {isReturn ? "Geri qaytarma" : "Satış"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">{s.Depo_Name || `Depo #${s.Depo}`}</td>
+                        <td className="px-3 py-2 text-[#94A3A0]">#{s.Customer}</td>
+                        <td className="px-3 py-2">{s.products?.length || 0} məhsul</td>
+                        <td
+                          className={`px-3 py-2 text-right font-bold ${
+                            isReturn ? "text-red-400" : "text-emerald-400"
+                          }`}
+                        >
+                          {isReturn ? "-" : ""}
+                          {totalSum.toLocaleString()} ₼
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3A0]">
+              <span>
+                Ümumi <strong className="text-white">{logixSalesTotal ?? logixSales.length}</strong> sənəd •
+                Səhifə <strong className="text-white">{logixSalesPage}</strong> / {logixSalesTotalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={logixSalesPage <= 1 || logixSalesLoading}
+                  onClick={() => handleFetchLogixSales(logixSalesPage - 1)}
+                  className="rounded-lg bg-white/[0.05] border border-white/[0.1] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                >
+                  ← Əvvəlki səhifə
+                </button>
+                <button
+                  type="button"
+                  disabled={logixSalesPage >= logixSalesTotalPages || logixSalesLoading}
+                  onClick={() => handleFetchLogixSales(logixSalesPage + 1)}
+                  className="rounded-lg bg-white/[0.05] border border-white/[0.1] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                >
+                  Növbəti səhifə →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {logixContras.length > 0 && (
+          <div className="pt-3 border-t border-white/[0.08] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#94A3A0]">
+                LogiX Müştəriləri ({logixContras.length})
+              </span>
+              <input
+                type="text"
+                placeholder="Müştəri axtar (ad, telefon)..."
+                value={contraSearch}
+                onChange={(e) => setContraSearch(e.target.value)}
+                className="rounded-lg bg-white/[0.04] border border-white/[0.09] px-3 py-1 text-xs focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
+              {logixContras
+                .filter(
+                  (c) =>
+                    !contraSearch.trim() ||
+                    `${c.Name} ${c.Surname || ""}`
+                      .toLowerCase()
+                      .includes(contraSearch.toLowerCase()) ||
+                    (c.Phone || "").includes(contraSearch)
+                )
+                .slice(0, 30)
+                .map((c) => (
+                  <div
+                    key={c.Id}
+                    className="rounded-xl bg-white/[0.025] border border-white/[0.08] px-3 py-2 text-xs flex items-center justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">
+                        {c.Name} {c.Surname || ""}
+                      </div>
+                      <div className="text-[10px] text-[#94A3A0] truncate">
+                        {c.Phone || "—"} • {c.ActivityType || c.CustomerType || "—"}
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-emerald-400 font-mono shrink-0 ml-2">
+                      #{c.Id}
+                    </span>
+                  </div>
+                ))}
             </div>
           </div>
         )}

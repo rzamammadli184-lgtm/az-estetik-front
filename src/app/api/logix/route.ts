@@ -8,6 +8,8 @@ const ALLOWED_METHODS = new Set([
   "GET_PRODUCTS",
   "GET_PRODUCT_BALANCE",
   "GET_PRODUCT_COMPONENT",
+  "GET_CONTRA",
+  "GET_SALE_REPORT",
 ]);
 
 export async function POST(req: NextRequest) {
@@ -45,6 +47,13 @@ export async function POST(req: NextRequest) {
     } else if (method === "GET_PRODUCT_COMPONENT") {
       payload.SubMethod = String(body.SubMethod || "CLASS").toUpperCase();
       payload.Date = body.Date ?? "";
+    } else if (method === "GET_CONTRA") {
+      payload.Date = body.Date ?? "";
+    } else if (method === "GET_SALE_REPORT") {
+      payload.Date1 = String(body.Date1 || "2026-11-01");
+      payload.Date2 = String(body.Date2 || new Date().toISOString().slice(0, 10));
+      payload.Page = Math.max(1, Number(body.Page ?? 1));
+      payload.Limit = Math.min(500, Math.max(1, Number(body.Limit ?? 50)));
     }
 
     const controller = new AbortController();
